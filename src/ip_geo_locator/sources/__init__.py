@@ -1,0 +1,42 @@
+"""Data sources. Every source turns one IP address into a :class:`SourceResult`."""
+
+from __future__ import annotations
+
+from typing import List
+
+from ip_geo_locator.config import Settings
+from ip_geo_locator.http import HttpClient
+from ip_geo_locator.models import FREEIPAPI, GEOFEED, IP_API, MAXMIND, PTR, RIPESTAT
+from ip_geo_locator.places import Gazetteer
+from ip_geo_locator.sources.base import LookupContext, Source
+from ip_geo_locator.sources.freeipapi import FreeIpApiSource
+from ip_geo_locator.sources.geofeed import GeofeedSource
+from ip_geo_locator.sources.ip_api import IpApiSource
+from ip_geo_locator.sources.maxmind_web import MaxMindSource
+from ip_geo_locator.sources.ptr import PtrSource
+from ip_geo_locator.sources.ripestat import RipeStatSource
+from ip_geo_locator.sources.whois_text import WhoisTextSource
+
+__all__ = ["LookupContext", "Source", "build_sources"]
+
+
+def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) -> List[Source]:
+    """Create the enabled sources in the order they must run.
+
+    RIPEstat runs first because whois text and geofeed use its whois data.
+    """
+    sources: List[Source] = []
+    if settings.enabled(RIPESTAT):
+        sources.append(RipeStatSource(settings, http, gazetteer))
+        sources.append(WhoisTextSource(settings, http, gazetteer))
+        if settings.enabled(GEOFEED):
+            sources.append(GeofeedSource(settings, http, gazetteer))
+    if settings.enabled(PTR):
+        sources.append(PtrSource(settings, http, gazetteer))
+    if settings.enabled(MAXMIND) and settings.maxmind_license_key:
+        sources.append(MaxMindSource(settings, http, gazetteer))
+    if settings.enabled(IP_API):
+        sources.append(IpApiSource(settings, http, gazetteer))
+    if settings.enabled(FREEIPAPI):
+        sources.append(FreeIpApiSource(settings, http, gazetteer))
+    return sources
