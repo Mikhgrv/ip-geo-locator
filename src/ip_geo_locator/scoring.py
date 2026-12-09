@@ -1,0 +1,192 @@
+"""Probability model: naive Bayes with a symmetric error per source (see docs/METHOD.md)."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from ip_geo_locator.models import (
+    GEO_SERVICES, PTR, Candidate, LevelEstimate, Observation,
+)
+from ip_geo_locator.places import Gazetteer
+from ip_geo_locator.sources.territory import OUTSIDE_FACTOR
+
+OBLAST_COUNT = 27
+
+#: Sources whose reliability is reduced for mobile networks.
+MOBILE_AFFECTED = set(GEO_SERVICES) | {PTR}
+MOBILE_CITY_FACTOR = 0.3
+MOBILE_OBLAST_FACTOR = 0.6
+
+_EPS = 1e-9
+
+
+@dataclass
+class ModelParams:
+    """Model settings taken from the [model] section."""
+
+    correction_percent: float = 10.0
+    city_count: int = 460
+
+
+@dataclass
+class Vote:
+    """One effective vote on one level."""
+
+    source: str
+    value: str
+    r: float
+    exponent: float = 1.0
+
+
+def radius_factor(radius_km: Optional[int]) -> Optional[float]:
+    """Multiplier for a city vote given MaxMind's accuracy radius; None drops the vote."""
+    if radius_km is None or radius_km <= 25:
+        return 1.0
+    if radius_km <= 100:
+        return 0.85
+    if radius_km <= 500:
+        return 0.6
+    return None
+
+
+def effective_votes(observations: List[Observation], params: ModelParams,
+                    mobile: bool) -> Tuple[List[Vote], List[Vote], List[Dict[str, Any]]]:
+    """Apply every correction to the base reliabilities.
+
+    Returns ``(oblast_votes, city_votes, debug_rows)``.
+    """
+    correction = 1.0 - params.correction_percent / 100.0
+    geo_sources = {o.source for o in observations if o.source in GEO_SERVICES}
+    m = len(geo_sources)
+    geo_exponent = 1.0 / math.sqrt(m) if m > 1 else 1.0
+
+    oblast_votes: List[Vote] = []
+    city_votes: List[Vote] = []
+    debug: List[Dict[str, Any]] = []
+    for obs in observations:
+        r_obl = obs.reliability_oblast * correction
+        r_city = obs.reliability_city * correction
+        if mobile and obs.source in MOBILE_AFFECTED:
+            r_obl *= MOBILE_OBLAST_FACTOR
+            r_city *= MOBILE_CITY_FACTOR
+        factor = radius_factor(obs.accuracy_radius_km)
+        city_key = obs.city_key
+        if factor is None:
+            city_key = None
+        else:
+            r_city *= factor
+        exponent = geo_exponent if obs.source in GEO_SERVICES else 1.0
+        if obs.oblast_code and r_obl > 0:
+            oblast_votes.append(Vote(obs.source, obs.oblast_code, r_obl, exponent))
+        if city_key and r_city > 0:
+            city_votes.append(Vote(obs.source, city_key, r_city, exponent))
+        debug.append({
+            "source": obs.source,
+            "oblast": obs.oblast_code,
+            "city": city_key,
+            "r_oblast": round(r_obl, 6),
+            "r_city": round(r_city, 6) if city_key else None,
+            "exponent": round(exponent, 6),
+            "city_dropped_by_radius": factor is None and obs.city_key is not None,
+        })
+    return oblast_votes, city_votes, debug
+
+
+def combine(votes: List[Vote], k: int, penalty: Optional[Dict[str, float]] = None,
+            other_penalty: float = 1.0) -> Tuple[Dict[str, float], float, Dict[str, Any]]:
+    """Combine votes over ``k`` possible values.
+
+    ``penalty`` multiplies the likelihood of named candidates (territory);
+    ``other_penalty`` is the average multiplier of the values nobody named.
+    Returns ``(probabilities, other_probability, debug)``; they sum to 1.
+    """
+    named = []
+    for vote in votes:
+        if vote.value not in named:
+            named.append(vote.value)
+    n = len(named)
+    k = max(k, n + 1)
+
+    def miss(vote: Vote) -> float:
+        r = min(max(vote.r, _EPS), 1.0 - _EPS)
+        return ((1.0 - r) / (k - 1)) ** vote.exponent
+
+    def hit(vote: Vote) -> float:
+        r = min(max(vote.r, _EPS), 1.0 - _EPS)
+        return r ** vote.exponent
+
+    likelihood: Dict[str, float] = {}
+    for cand in named:
+        value = 1.0
+        for vote in votes:
+            value *= hit(vote) if vote.value == cand else miss(vote)
+        if penalty and cand in penalty:
+            value *= penalty[cand]
+        likelihood[cand] = value
+    per_other = 1.0
+    for vote in votes:
+        per_other *= miss(vote)
+    other = (k - n) * per_other * other_penalty
+    total = sum(likelihood.values()) + other
+    if total <= 0:
+        return {}, 1.0, {"k": k}
+    probs = {c: v / total for c, v in likelihood.items()}
+    return probs, other / total, {"k": k, "n": n, "raw_other": other, "raw": likelihood}
+
+
+def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelParams,
+          mobile: bool = False, allowed_oblasts: Optional[Set[str]] = None
+          ) -> Tuple[LevelEstimate, LevelEstimate, List[Dict[str, Any]]]:
+    """Compute the oblast and city distributions for one address."""
+    oblast_votes, city_votes, debug = effective_votes(observations, params, mobile)
+
+    # Oblast level
+    penalty: Optional[Dict[str, float]] = None
+    other_penalty = 1.0
+    if allowed_oblasts:
+        named = {v.value for v in oblast_votes}
+        penalty = {c: OUTSIDE_FACTOR for c in named if c not in allowed_oblasts}
+        unvoted = OBLAST_COUNT - len(named)
+        if unvoted > 0:
+            inside = len(set(allowed_oblasts) - named)
+            other_penalty = (inside + OUTSIDE_FACTOR * (unvoted - inside)) / unvoted
+    probs, other, dbg = combine(oblast_votes, OBLAST_COUNT, penalty, other_penalty)
+    oblast = LevelEstimate(observed=bool(oblast_votes), other=other, debug=dbg)
+    oblast.candidates = sorted(
+        (Candidate(c, gazetteer.region_name(c), p, c) for c, p in probs.items()),
+        key=lambda cand: -cand.probability)
+
+    # City level
+    city_penalty: Optional[Dict[str, float]] = None
+    if allowed_oblasts:
+        city_penalty = {}
+        for vote in city_votes:
+            code = gazetteer.city_oblast(vote.value)
+            if code and code not in allowed_oblasts:
+                city_penalty[vote.value] = OUTSIDE_FACTOR
+    probs, other, dbg = combine(city_votes, params.city_count, city_penalty)
+    labels = {o.city_key: o.city_label for o in observations if o.city_key and o.city_label}
+    city = LevelEstimate(observed=bool(city_votes), other=other, debug=dbg)
+    city.candidates = sorted(
+        (Candidate(c, gazetteer.city_name(c) if not c.startswith("?") else labels.get(c, c[1:]),
+                   p, gazetteer.city_oblast(c))
+         for c, p in probs.items()),
+        key=lambda cand: -cand.probability)
+    return oblast, city, debug
+
+
+def rounded_variants(level: LevelEstimate, top: int) -> List[Tuple[str, int]]:
+    """Top ``top`` variants plus "інше" as whole percents that sum to exactly 100."""
+    if not level.observed:
+        return []
+    shown = level.candidates[:top]
+    rest = level.other + sum(c.probability for c in level.candidates[top:])
+    items = [(c.label, c.probability * 100.0) for c in shown] + [("інше", rest * 100.0)]
+    floors = [int(math.floor(v)) for _, v in items]
+    remainder = 100 - sum(floors)
+    order = sorted(range(len(items)), key=lambda i: -(items[i][1] - floors[i]))
+    for i in order[:remainder]:
+        floors[i] += 1
+    return [(items[i][0], floors[i]) for i in range(len(items))]
