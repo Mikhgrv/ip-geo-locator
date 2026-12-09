@@ -64,8 +64,7 @@ table (click a column header to sort), a log, and buttons to open the results fo
 background thread and can be stopped with "Зупинити". The last chosen file is remembered
 in `.gui_state.json`.
 
-<!-- Screenshot: put a picture of the window at docs/img/gui.png and uncomment:
-![GUI window](docs/img/gui.png) -->
+![GUI window](docs/img/gui.png)
 
 ### Building
 
@@ -294,8 +293,7 @@ python ip_geo_locator.py examples/ips.txt --config other.ini   # необов'я
 йде у фоновому потоці, її можна зупинити кнопкою «Зупинити». Останній вибраний файл
 запам'ятовується у `.gui_state.json`.
 
-<!-- Скріншот: покладіть знімок вікна в docs/img/gui.png і розкоментуйте:
-![Вікно програми](docs/img/gui.png) -->
+![Вікно програми](docs/img/gui.png)
 
 ### Збірка
 
