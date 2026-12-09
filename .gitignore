@@ -1,0 +1,9 @@
+keys.ini
+results/
+__pycache__/
+*.pyc
+dist/
+build/
+.venv-build/
+*.spec
+.gui_state.json

@@ -1,0 +1,252 @@
+"""Read and validate ``config.ini`` and ``keys.ini`` into a :class:`Settings` object."""
+
+from __future__ import annotations
+
+import configparser
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+
+from ip_geo_locator.models import FREEIPAPI, GEOFEED, IP_API, MAXMIND, PTR, RIPESTAT, WHOIS
+
+SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI)
+RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI)
+OUTPUT_FORMATS = ("csv", "txt", "json")
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+DEFAULT_RELIABILITY: Dict[str, float] = {
+    "geofeed_oblast": 0.95, "geofeed_city": 0.90,
+    "whois_oblast": 0.85, "whois_city": 0.70,
+    "ptr_oblast": 0.80, "ptr_city": 0.65,
+    "maxmind_oblast": 0.70, "maxmind_city": 0.50,
+    "ip_api_oblast": 0.65, "ip_api_city": 0.45,
+    "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
+}
+
+TRUE_WORDS = {"так", "yes", "true", "1", "on", "y", "т", "да"}
+FALSE_WORDS = {"ні", "no", "false", "0", "off", "n", "н", "нет", ""}
+
+
+class ConfigError(Exception):
+    """Raised when config.ini contains an invalid value (message is in Ukrainian)."""
+
+
+@dataclass
+class Settings:
+    """All run-time settings of the program."""
+
+    base_dir: Path
+    config_path: Path
+    data_dir: Path
+    max_addresses: int = 5000
+    services: Dict[str, bool] = field(default_factory=dict)
+    timeout_seconds: float = 10.0
+    territory_file: Optional[Path] = None
+    mobile_asns: Set[int] = field(default_factory=set)
+    reliability: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_RELIABILITY))
+    correction_percent: float = 10.0
+    top_variants: int = 3
+    city_count: int = 460
+    output_dir: Path = Path("results")
+    formats: List[str] = field(default_factory=lambda: list(OUTPUT_FORMATS))
+    csv_delimiter: str = ";"
+    log_level: str = "INFO"
+    maxmind_account_id: str = ""
+    maxmind_license_key: str = ""
+    maxmind_key_origin: str = ""
+
+    def r(self, source: str, level: str) -> float:
+        """Return the base reliability of ``source`` for ``level`` (oblast/city)."""
+        return self.reliability[f"{source}_{level}"]
+
+    def enabled(self, service: str) -> bool:
+        """True when the service is switched on in [services]."""
+        return self.services.get(service, False)
+
+
+def app_dir() -> Path:
+    """Return the folder that holds the program (script, .pyz or .exe).
+
+    config.ini, keys.ini and data/ are searched there, not in the current
+    working directory of the terminal.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if parent.is_file():  # running from inside a .pyz archive
+            return parent.parent
+    # Source layout: <root>/src/ip_geo_locator/config.py
+    return here.parents[2]
+
+
+def default_config_path() -> Path:
+    """Path of config.ini next to the program."""
+    return app_dir() / "config.ini"
+
+
+def _bool(parser: configparser.ConfigParser, section: str, key: str, default: bool) -> bool:
+    if not parser.has_option(section, key):
+        return default
+    raw = parser.get(section, key).strip().lower()
+    if raw in TRUE_WORDS:
+        return True
+    if raw in FALSE_WORDS:
+        return False
+    raise ConfigError(f"[{section}] {key}: очікується «так» або «ні», отримано «{raw}»")
+
+
+def _number(parser: configparser.ConfigParser, section: str, key: str, default: float,
+            low: float, high: float, integer: bool = False) -> float:
+    if not parser.has_option(section, key) or not parser.get(section, key).strip():
+        return default
+    raw = parser.get(section, key).strip().replace(",", ".")
+    try:
+        value = int(raw) if integer else float(raw)
+    except ValueError:
+        kind = "ціле число" if integer else "число"
+        raise ConfigError(f"[{section}] {key}: очікується {kind}, отримано «{raw}»") from None
+    if not low <= value <= high:
+        raise ConfigError(
+            f"[{section}] {key}: значення {raw} поза межами {low:g}–{high:g}")
+    return value
+
+
+def _list(raw: str) -> List[str]:
+    return [part.strip() for part in raw.replace(";", ",").split(",") if part.strip()]
+
+
+def parse_asn_list(raw: str, where: str) -> Set[int]:
+    """Parse a comma separated list such as ``15895, AS21497``."""
+    result: Set[int] = set()
+    for item in _list(raw):
+        digits = item.upper().replace("AS", "")
+        if not digits.isdigit():
+            raise ConfigError(f"{where}: «{item}» не схоже на номер ASN")
+        result.add(int(digits))
+    return result
+
+
+def _read_keys(config_dir: Path) -> Tuple[str, str, str]:
+    """Return (account_id, license_key, origin) for MaxMind."""
+    account = os.environ.get("MAXMIND_ACCOUNT_ID", "").strip()
+    key = os.environ.get("MAXMIND_LICENSE_KEY", "").strip()
+    if account and key:
+        return account, key, "змінні середовища"
+    keys_path = config_dir / "keys.ini"
+    if keys_path.is_file():
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read(keys_path, encoding="utf-8-sig")
+        except configparser.Error as exc:
+            raise ConfigError(f"Не вдалося прочитати {keys_path}: {exc}") from None
+        if parser.has_section("maxmind"):
+            account = parser.get("maxmind", "account_id", fallback="").strip()
+            key = parser.get("maxmind", "license_key", fallback="").strip()
+            if account and key:
+                return account, key, "keys.ini"
+    return "", "", ""
+
+
+def load_settings(config_path: Optional[Path] = None) -> Settings:
+    """Load config.ini (and keys.ini next to it) and validate every value."""
+    path = Path(config_path) if config_path else default_config_path()
+    if not path.is_file():
+        raise ConfigError(f"Файл налаштувань не знайдено: {path}")
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=None)
+    try:
+        parser.read(path, encoding="utf-8-sig")
+    except configparser.Error as exc:
+        raise ConfigError(f"Помилка у файлі {path}: {exc}") from None
+
+    config_dir = path.resolve().parent
+    data_dir = config_dir / "data"
+    if not data_dir.is_dir():
+        data_dir = app_dir() / "data"
+    settings = Settings(base_dir=config_dir, config_path=path.resolve(), data_dir=data_dir)
+
+    settings.max_addresses = int(_number(parser, "input", "max_addresses", 5000, 1, 10_000_000,
+                                         integer=True))
+
+    for name in SERVICE_NAMES:
+        settings.services[name] = _bool(parser, "services", name, True)
+    settings.timeout_seconds = _number(parser, "services", "timeout_seconds", 10, 1, 300)
+
+    territory_raw = parser.get("territory", "file", fallback="").strip()
+    if territory_raw:
+        territory = Path(territory_raw)
+        if not territory.is_absolute():
+            territory = config_dir / territory
+        if not territory.is_file():
+            raise ConfigError(f"[territory] file: файл не знайдено: {territory}")
+        settings.territory_file = territory
+
+    settings.mobile_asns = parse_asn_list(
+        parser.get("network_types", "mobile_asns", fallback=""), "[network_types] mobile_asns")
+
+    for key, default in DEFAULT_RELIABILITY.items():
+        settings.reliability[key] = _number(parser, "model", key, default, 0.0, 1.0)
+    settings.correction_percent = _number(parser, "model", "correction_percent", 10, 0, 99)
+    settings.top_variants = int(_number(parser, "model", "top_variants", 3, 1, 10, integer=True))
+    settings.city_count = int(_number(parser, "model", "city_count", 460, 10, 100_000,
+                                      integer=True))
+
+    out_dir = Path(parser.get("output", "dir", fallback="results").strip() or "results")
+    settings.output_dir = out_dir if out_dir.is_absolute() else config_dir / out_dir
+    formats = [f.lower() for f in _list(parser.get("output", "formats", fallback="csv,txt,json"))]
+    for fmt in formats:
+        if fmt not in OUTPUT_FORMATS:
+            raise ConfigError(f"[output] formats: невідомий формат «{fmt}» (можна: csv, txt, json)")
+    settings.formats = formats or list(OUTPUT_FORMATS)
+    delimiter = parser.get("output", "csv_delimiter", fallback=";").strip() or ";"
+    if delimiter not in (";", ",", "\\t", "tab"):
+        raise ConfigError(f"[output] csv_delimiter: допустимо «;» або «,», отримано «{delimiter}»")
+    settings.csv_delimiter = "\t" if delimiter in ("\\t", "tab") else delimiter
+    level = parser.get("output", "log_level", fallback="INFO").strip().upper() or "INFO"
+    if level not in LOG_LEVELS:
+        raise ConfigError(
+            f"[output] log_level: допустимо {', '.join(LOG_LEVELS)}, отримано «{level}»")
+    settings.log_level = level
+
+    account, key, origin = _read_keys(config_dir)
+    settings.maxmind_account_id = account
+    settings.maxmind_license_key = key
+    settings.maxmind_key_origin = origin
+    return settings
+
+
+def describe_sources(settings: Settings) -> List[str]:
+    """Return one Ukrainian line per source saying whether it is used and why."""
+    lines: List[str] = []
+    labels = {
+        RIPESTAT: "RIPEstat (провайдер, whois)",
+        GEOFEED: "geofeed",
+        PTR: "PTR (зворотний DNS)",
+        MAXMIND: "MaxMind",
+        IP_API: "ip-api.com",
+        FREEIPAPI: "FreeIPAPI",
+    }
+    for name in SERVICE_NAMES:
+        label = labels[name]
+        if not settings.enabled(name):
+            lines.append(f"  - {label}: вимкнено в config.ini")
+        elif name == MAXMIND and not settings.maxmind_license_key:
+            lines.append(f"  - {label}: вимкнено, немає ключа в keys.ini "
+                         "(скопіюйте keys.example.ini у keys.ini і впишіть Account ID і "
+                         "License Key, або задайте MAXMIND_ACCOUNT_ID і MAXMIND_LICENSE_KEY)")
+        elif name == GEOFEED and not settings.enabled(RIPESTAT):
+            lines.append(f"  - {label}: вимкнено, бо потрібен RIPEstat")
+        elif name == MAXMIND:
+            lines.append(f"  + {label}: увімкнено (ключ: {settings.maxmind_key_origin})")
+        else:
+            lines.append(f"  + {label}: увімкнено")
+    whois_on = settings.enabled(RIPESTAT)
+    lines.append("  + whois-текст: увімкнено" if whois_on
+                 else "  - whois-текст: вимкнено, бо потрібен RIPEstat")
+    if settings.territory_file:
+        lines.append(f"  + територія операторів: {settings.territory_file.name}")
+    else:
+        lines.append("  - територія операторів: файл не задано ([territory] file)")
+    return lines
