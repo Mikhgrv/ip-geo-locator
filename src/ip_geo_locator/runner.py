@@ -1,0 +1,204 @@
+"""Shared processing pipeline for the CLI and the GUI."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from ip_geo_locator import report
+from ip_geo_locator.config import Settings
+from ip_geo_locator.http import NETWORK, HttpClient
+from ip_geo_locator.input_reader import InputEntry, read_input
+from ip_geo_locator.models import (
+    FREEIPAPI, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
+    NETWORK_UNKNOWN, PTR, RIPESTAT, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
+    SourceResult,
+)
+from ip_geo_locator.places import Gazetteer
+from ip_geo_locator.scoring import ModelParams, score
+from ip_geo_locator.sources import LookupContext, Source, build_sources
+from ip_geo_locator.sources.territory import Territory
+
+LOG = logging.getLogger(__name__)
+
+#: progress(done, total, current_ip)
+ProgressCallback = Callable[[int, int, str], None]
+
+
+@dataclass
+class RunOutcome:
+    """What a run produced."""
+
+    results: List[IpResult] = field(default_factory=list)
+    output_dir: Optional[Path] = None
+    files: Dict[str, Path] = field(default_factory=dict)
+    warnings: List[str] = field(default_factory=list)
+    stopped: bool = False
+    started: str = ""
+    summary: Dict[str, object] = field(default_factory=dict)
+
+
+class Processor:
+    """Looks up and scores single entries. Holds no global state."""
+
+    def __init__(self, settings: Settings, gazetteer: Gazetteer, sources: List[Source],
+                 territory: Territory) -> None:
+        self.settings = settings
+        self.gazetteer = gazetteer
+        self.sources = sources
+        self.territory = territory
+        self.params = ModelParams(settings.correction_percent, settings.city_count)
+
+    def process(self, entry: InputEntry) -> IpResult:
+        """Return the result row for one input entry."""
+        result = IpResult(line_no=entry.line_no, original=entry.original, ip=entry.display)
+        if entry.network is None:
+            result.status = STATUS_INVALID
+            result.notes.append(entry.error or f"рядок {entry.line_no}: некоректний запис")
+            return result
+        if entry.duplicates:
+            result.notes.append("повторюється в рядках " + ", ".join(map(str, entry.duplicates)))
+        if not entry.is_public:
+            result.status = STATUS_PRIVATE
+            result.notes.insert(0, "приватна / зарезервована")
+            return result
+        if entry.is_cidr:
+            result.notes.append(f"підмережа: аналізується адреса {entry.address}")
+
+        ctx = LookupContext(ip=str(entry.address))
+        for source in self.sources:
+            source_result = source.lookup(ctx)
+            result.sources.append(source_result)
+            result.observations.extend(source_result.observations)
+            result.notes.extend(source_result.notes)
+        self._fill_network(result)
+
+        mobile = result.network_type == NETWORK_MOBILE
+        asn_value = int(result.asn[2:]) if result.asn.startswith("AS") else None
+        allowed = self.territory.allowed(asn_value)
+        result.oblast, result.city, result.effective = score(
+            result.observations, self.gazetteer, self.params, mobile=mobile,
+            allowed_oblasts=allowed)
+        if not result.observations:
+            result.notes.append("жодне джерело не вказало область чи місто")
+        best_obl, best_city = result.oblast.best, result.city.best
+        if best_obl and best_city and best_city.oblast_code \
+                and best_city.oblast_code != best_obl.key:
+            result.notes.append("суперечність між рівнями")
+        return result
+
+    def _fill_network(self, result: IpResult) -> None:
+        by_name: Dict[str, SourceResult] = {s.source: s for s in result.sources}
+        ripe = by_name.get(RIPESTAT)
+        if ripe and ripe.responded:
+            result.prefix = str(ripe.info.get("prefix") or "")
+            result.inetnum = str(ripe.info.get("inetnum") or "")
+        for name in (RIPESTAT, MAXMIND, IP_API, FREEIPAPI):
+            src = by_name.get(name)
+            if src is None or not src.responded:
+                continue
+            if not result.asn and src.info.get("asn"):
+                result.asn = f"AS{src.info['asn']}"
+            if not result.provider and src.info.get("provider"):
+                result.provider = str(src.info["provider"])
+        asn = int(result.asn[2:]) if result.asn.startswith("AS") else None
+        ip_api = by_name.get(IP_API)
+        mobile_flag = bool(ip_api and ip_api.info.get("mobile"))
+        if (asn is not None and asn in self.settings.mobile_asns) or mobile_flag:
+            result.network_type = NETWORK_MOBILE
+            result.notes.insert(0, "мобільний оператор")
+        elif ip_api and ip_api.info.get("hosting"):
+            result.network_type = NETWORK_HOSTING
+        elif ip_api and ip_api.responded and "mobile" in ip_api.info:
+            result.network_type = NETWORK_FIXED
+        else:
+            result.network_type = NETWORK_UNKNOWN
+
+
+def make_processor(settings: Settings, http: Optional[HttpClient] = None,
+                   sources: Optional[List[Source]] = None) -> Processor:
+    """Create a :class:`Processor` with all its dependencies."""
+    gazetteer = Gazetteer.load(settings.data_dir)
+    client = http or HttpClient(timeout=settings.timeout_seconds)
+    if sources is None:
+        sources = build_sources(settings, client, gazetteer)
+    territory = Territory.load(settings.territory_file)
+    return Processor(settings, gazetteer, sources, territory)
+
+
+def summarize(results: List[IpResult]) -> Dict[str, object]:
+    """Statistics for the text report and the console."""
+    looked_up = [r for r in results if r.status == "ok"]
+    obl = [r.oblast.best.probability for r in looked_up if r.oblast.best]
+    city = [r.city.best.probability for r in looked_up if r.city.best]
+    errors: Dict[str, int] = {}
+    for res in looked_up:
+        for src in res.sources:
+            if src.error:
+                label = SOURCE_LABELS.get(src.source, src.source)
+                errors[label] = errors.get(label, 0) + 1
+    return {
+        "rows": len(results),
+        "processed": len(looked_up),
+        "private": sum(1 for r in results if r.status == STATUS_PRIVATE),
+        "invalid": sum(1 for r in results if r.status == STATUS_INVALID),
+        "avg_oblast": sum(obl) / len(obl) if obl else None,
+        "avg_city": sum(city) / len(city) if city else None,
+        "unknown_oblast": sum(1 for r in looked_up if not r.oblast.best),
+        "unknown_city": sum(1 for r in looked_up if not r.city.best),
+        "errors": errors,
+    }
+
+
+def offline_suspected(results: List[IpResult]) -> bool:
+    """True when every looked-up address got only network errors and no data at all."""
+    looked_up = [r for r in results if r.status == "ok" and r.sources]
+    if not looked_up:
+        return False
+    for res in looked_up:
+        online = [s for s in res.sources if s.source != PTR]
+        if res.observations or not any(s.error_kind == NETWORK for s in online):
+            return False
+        if any(s.info for s in online):
+            return False
+    return True
+
+
+def run(input_path: Path, settings: Settings, http: Optional[HttpClient] = None,
+        progress: Optional[ProgressCallback] = None,
+        stop_event: Optional[threading.Event] = None,
+        sources: Optional[List[Source]] = None,
+        on_result: Optional[Callable[[IpResult], None]] = None) -> RunOutcome:
+    """Process ``input_path`` and write the reports configured in ``settings``."""
+    started = _dt.datetime.now()
+    outcome = RunOutcome(started=started.isoformat(timespec="seconds"))
+    entries, warnings = read_input(Path(input_path), settings.max_addresses)
+    outcome.warnings.extend(warnings)
+    processor = make_processor(settings, http, sources)
+    total = len(entries)
+    for index, entry in enumerate(entries, start=1):
+        if stop_event is not None and stop_event.is_set():
+            outcome.stopped = True
+            outcome.warnings.append(f"Зупинено користувачем після {index - 1} з {total} записів")
+            break
+        if progress:
+            progress(index - 1, total, entry.display)
+        result = processor.process(entry)
+        outcome.results.append(result)
+        if on_result:
+            on_result(result)
+    if progress and not outcome.stopped:
+        progress(total, total, "")
+    outcome.summary = summarize(outcome.results)
+    if offline_suspected(outcome.results):
+        outcome.warnings.append("Жодне онлайн-джерело не відповіло: схоже, немає інтернету "
+                                "або сервіси заблоковані")
+
+    out_dir = settings.output_dir / started.strftime("%Y-%m-%d_%H-%M-%S")
+    outcome.output_dir = out_dir
+    outcome.files = report.write_reports(outcome, settings, processor.gazetteer, out_dir)
+    return outcome
