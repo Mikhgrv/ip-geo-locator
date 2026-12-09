@@ -1,0 +1,158 @@
+"""RIPEstat Data API: BGP prefix, ASN, AS holder and the most specific inetnum."""
+
+from __future__ import annotations
+
+import ipaddress
+import urllib.parse
+from typing import Any, Dict, List, Optional, Tuple
+
+from ip_geo_locator.http import HttpError, BAD_DATA
+from ip_geo_locator.models import RIPESTAT, SourceResult
+from ip_geo_locator.sources.base import LookupContext, Source
+
+BASE_URL = "https://stat.ripe.net/data/{call}/data.json"
+SOURCE_APP = "ip-geo-locator"
+SUBALLOCATION = "субвиділення"
+
+
+def ripestat_url(call: str, resource: str) -> str:
+    """Build a RIPEstat Data API URL."""
+    query = urllib.parse.urlencode({"resource": resource, "sourceapp": SOURCE_APP})
+    return BASE_URL.format(call=call) + "?" + query
+
+
+def _data(payload: Any) -> Dict[str, Any]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        raise HttpError(BAD_DATA, "RIPEstat: no 'data' object")
+    return payload["data"]
+
+
+def record_to_attrs(record: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """Turn a RIPEstat whois record (list of key/value) into ``{key: [values]}``."""
+    attrs: Dict[str, List[str]] = {}
+    for entry in record:
+        if not isinstance(entry, dict):
+            continue
+        key = str(entry.get("key", "")).strip().lower()
+        value = str(entry.get("value", "")).strip()
+        if key:
+            attrs.setdefault(key, []).append(value)
+    return attrs
+
+
+def _range_size(attrs: Dict[str, List[str]]) -> Optional[int]:
+    """Number of addresses covered by an inetnum / inet6num object."""
+    if "inetnum" in attrs:
+        value = attrs["inetnum"][0]
+        if " - " in value:
+            start, end = (part.strip() for part in value.split(" - ", 1))
+            try:
+                return int(ipaddress.ip_address(end)) - int(ipaddress.ip_address(start)) + 1
+            except ValueError:
+                return None
+        try:
+            return ipaddress.ip_network(value, strict=False).num_addresses
+        except ValueError:
+            return None
+    if "inet6num" in attrs:
+        try:
+            return ipaddress.ip_network(attrs["inet6num"][0], strict=False).num_addresses
+        except ValueError:
+            return None
+    # ARIN style records
+    if "cidr" in attrs:
+        try:
+            return ipaddress.ip_network(attrs["cidr"][0].split(",")[0].strip(),
+                                        strict=False).num_addresses
+        except ValueError:
+            return None
+    return None
+
+
+def most_specific_inetnum(records: List[List[Dict[str, Any]]]) -> Optional[Dict[str, List[str]]]:
+    """Pick the smallest inetnum/inet6num object from a RIPEstat whois answer."""
+    best: Optional[Tuple[int, Dict[str, List[str]]]] = None
+    for record in records or []:
+        if not isinstance(record, list):
+            continue
+        attrs = record_to_attrs(record)
+        size = _range_size(attrs)
+        if size is None:
+            continue
+        if best is None or size < best[0]:
+            best = (size, attrs)
+    return best[1] if best else None
+
+
+def holder_name(holder: str) -> str:
+    """``"EXNET-AS - ExampleNet LLC"`` -> ``"ExampleNet LLC"``."""
+    holder = (holder or "").strip()
+    if " - " in holder:
+        return holder.split(" - ", 1)[1].strip()
+    return holder
+
+
+class RipeStatSource(Source):
+    """Queries network-info, as-overview and whois (for the IP and for the ASN)."""
+
+    name = RIPESTAT
+
+    def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
+        raw: Dict[str, Any] = {}
+        result.raw = raw
+        net_info = _data(self.http.get_json(ripestat_url("network-info", ctx.ip)))
+        raw["network-info"] = net_info
+        prefix = str(net_info.get("prefix") or "")
+        asns = [str(a) for a in net_info.get("asns") or [] if str(a).isdigit()]
+        asn = int(asns[0]) if asns else None
+        result.info["prefix"] = prefix
+        result.info["asn"] = asn
+        ctx.shared["prefix"] = prefix
+        ctx.shared["asn"] = asn
+
+        holder = ""
+        if asn is not None:
+            overview = _data(self.http.get_json(ripestat_url("as-overview", f"AS{asn}")))
+            raw["as-overview"] = overview
+            holder = str(overview.get("holder") or "")
+        result.info["provider"] = holder_name(holder)
+        result.info["holder"] = holder
+
+        whois = _data(self.http.get_json(ripestat_url("whois", ctx.ip)))
+        raw["whois"] = whois
+        inetnum = most_specific_inetnum(whois.get("records") or [])
+        ctx.shared["whois"] = inetnum or {}
+        if not inetnum:
+            result.summary = holder_name(holder) or "—"
+            return
+
+        as_org = self._as_org(asn, raw)
+        netname = (inetnum.get("netname") or [""])[0]
+        status = (inetnum.get("status") or [""])[0].upper()
+        org = (inetnum.get("org") or [""])[0].upper()
+        is_sub = status == "ASSIGNED PA" or bool(org and as_org and org != as_org)
+        network = netname
+        if is_sub:
+            descr = (inetnum.get("descr") or [""])[0]
+            if descr and descr.lower() != netname.lower():
+                network = f"{netname} ({descr})"
+            network = f"{network}, {SUBALLOCATION}"
+        result.info["inetnum"] = network
+        result.info["inetnum_status"] = status
+        result.info["suballocation"] = is_sub
+        result.summary = netname or "—"
+
+    def _as_org(self, asn: Optional[int], raw: Dict[str, Any]) -> str:
+        """Organisation handle of the aut-num object (empty when unavailable)."""
+        if asn is None:
+            return ""
+        try:
+            whois = _data(self.http.get_json(ripestat_url("whois", f"AS{asn}")))
+        except HttpError:
+            return ""
+        raw["whois-as"] = whois
+        for record in whois.get("records") or []:
+            attrs = record_to_attrs(record) if isinstance(record, list) else {}
+            if "aut-num" in attrs and attrs.get("org"):
+                return attrs["org"][0].upper()
+        return ""
