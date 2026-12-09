@@ -1,0 +1,9 @@
+{"city": {"geoname_id": 710735, "names": {"en": "Nizhyn", "ru": "Нежин"}},
+ "continent": {"code": "EU", "geoname_id": 6255148, "names": {"en": "Europe"}},
+ "country": {"geoname_id": 690791, "iso_code": "UA", "names": {"en": "Ukraine"}},
+ "location": {"accuracy_radius": 20, "latitude": 51.048, "longitude": 31.8869, "time_zone": "Europe/Kyiv"},
+ "postal": {"code": "16600"},
+ "registered_country": {"geoname_id": 690791, "iso_code": "UA", "names": {"en": "Ukraine"}},
+ "subdivisions": [{"geoname_id": 710802, "iso_code": "74", "names": {"en": "Chernihiv Oblast"}}],
+ "traits": {"autonomous_system_number": 64500, "autonomous_system_organization": "ExampleNet LLC",
+            "ip_address": "198.51.100.17", "network": "198.51.100.0/24"}}

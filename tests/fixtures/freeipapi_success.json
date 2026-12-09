@@ -1,0 +1,6 @@
+{"ipVersion": 4, "ipAddress": "198.51.100.17", "latitude": 51.4982, "longitude": 31.2893,
+ "countryName": "Ukraine", "countryCode": "UA", "capital": "Kyiv", "phoneCodes": [380],
+ "timeZones": ["Europe/Kyiv"], "zipCode": "14000", "cityName": "Chernihiv",
+ "regionName": "Chernihivs'ka Oblast'", "regionCode": "74", "continent": "Europe",
+ "continentCode": "EU", "currencies": ["UAH"], "languages": ["uk"], "asn": "64500",
+ "asnOrganization": "ExampleNet LLC", "isProxy": false}

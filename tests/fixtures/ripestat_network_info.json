@@ -1,0 +1,5 @@
+{"messages": [], "see_also": [], "version": "1.1", "data_call_name": "network-info",
+ "data_call_status": "supported", "cached": false,
+ "data": {"asns": ["64500"], "prefix": "198.51.100.0/22"},
+ "query_id": "20261209000000-example", "process_time": 3, "server_id": "app000",
+ "build_version": "live", "status": "ok", "status_code": 200, "time": "2026-12-09T00:00:00"}

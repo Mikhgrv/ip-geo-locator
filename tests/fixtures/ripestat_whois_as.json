@@ -1,0 +1,6 @@
+{"messages": [], "version": "4.1", "data_call_name": "whois", "status": "ok", "status_code": 200,
+ "data": {"records": [[{"key": "aut-num", "value": "64500", "details_link": null},
+                       {"key": "as-name", "value": "EXNET-AS", "details_link": null},
+                       {"key": "org", "value": "ORG-EX1-RIPE", "details_link": null},
+                       {"key": "source", "value": "RIPE", "details_link": null}]],
+          "irr_records": [], "authorities": ["ripe"], "resource": "AS64500", "query_time": "2026-12-09T00:00:00"}}

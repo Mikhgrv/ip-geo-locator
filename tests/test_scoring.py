@@ -1,0 +1,138 @@
+"""Tests for the probability model."""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.helpers import gazetteer
+from ip_geo_locator.models import Observation
+from ip_geo_locator.scoring import ModelParams, combine, rounded_variants, score, Vote
+
+
+def obs(source: str, oblast: str = None, city: str = None, r_obl: float = 0.8,
+        r_city: float = 0.6, radius: int = None) -> Observation:
+    return Observation(source, oblast, city, r_obl, r_city, accuracy_radius_km=radius)
+
+
+NO_CORRECTION = ModelParams(correction_percent=0, city_count=460)
+
+
+def total(level) -> float:
+    return sum(c.probability for c in level.candidates) + level.other
+
+
+class CombineTest(unittest.TestCase):
+    def test_single_source_equals_r(self) -> None:
+        oblast, _, _ = score([obs("whois", "UA-74", r_obl=0.85)], gazetteer(), NO_CORRECTION)
+        self.assertAlmostEqual(oblast.best.probability, 0.85, places=9)
+        self.assertAlmostEqual(oblast.other, 0.15, places=9)
+
+    def test_two_independent_agreeing_sources_increase(self) -> None:
+        one, _, _ = score([obs("whois", "UA-74")], gazetteer(), NO_CORRECTION)
+        two, _, _ = score([obs("whois", "UA-74"), obs("ptr", "UA-74")], gazetteer(),
+                          NO_CORRECTION)
+        self.assertGreater(two.best.probability, one.best.probability)
+
+    def test_conflicting_sources_split_mass(self) -> None:
+        oblast, _, _ = score([obs("whois", "UA-74", r_obl=0.8), obs("ptr", "UA-32", r_obl=0.8)],
+                             gazetteer(), NO_CORRECTION)
+        probs = {c.key: c.probability for c in oblast.candidates}
+        self.assertAlmostEqual(probs["UA-74"], probs["UA-32"], places=9)
+        self.assertLess(probs["UA-74"], 0.8)
+
+    def test_sum_is_one(self) -> None:
+        cases = [
+            [obs("whois", "UA-74", "chernihiv")],
+            [obs("whois", "UA-74", "nizhyn"), obs("maxmind", "UA-32", "brovary"),
+             obs("ip_api", "UA-30", "kyiv"), obs("freeipapi", "UA-74", "chernihiv")],
+            [obs("geofeed", "UA-74", "?unknown village", r_obl=0.95, r_city=0.9)],
+        ]
+        for case in cases:
+            oblast, city, _ = score(case, gazetteer(), ModelParams())
+            self.assertAlmostEqual(total(oblast), 1.0, places=9)
+            self.assertAlmostEqual(total(city), 1.0, places=9)
+
+    def test_no_observations_unknown(self) -> None:
+        oblast, city, _ = score([], gazetteer(), ModelParams())
+        self.assertIsNone(oblast.best)
+        self.assertIsNone(city.best)
+        self.assertEqual(rounded_variants(oblast, 3), [])
+
+    def test_combine_k_grows_with_many_names(self) -> None:
+        votes = [Vote("a", str(i), 0.5) for i in range(5)]
+        probs, other, dbg = combine(votes, 3)
+        self.assertAlmostEqual(sum(probs.values()) + other, 1.0)
+        self.assertGreaterEqual(dbg["k"], 6)
+
+
+class CorrectionsTest(unittest.TestCase):
+    def test_correction_percent_lowers_all(self) -> None:
+        base, _, _ = score([obs("whois", "UA-74", r_obl=0.85)], gazetteer(), NO_CORRECTION)
+        corr, _, _ = score([obs("whois", "UA-74", r_obl=0.85)], gazetteer(),
+                           ModelParams(correction_percent=10))
+        self.assertAlmostEqual(corr.best.probability, 0.85 * 0.9, places=9)
+        self.assertLess(corr.best.probability, base.best.probability)
+
+    def test_territory_constraint(self) -> None:
+        observations = [obs("maxmind", "UA-30", "kyiv", r_obl=0.7)]
+        free, _, _ = score(observations, gazetteer(), NO_CORRECTION)
+        limited, _, _ = score(observations, gazetteer(), NO_CORRECTION,
+                              allowed_oblasts={"UA-74", "UA-32", "UA-59"})
+        probs = {c.key: c.probability for c in limited.candidates}
+        self.assertAlmostEqual(free.best.probability, 0.7, places=9)
+        self.assertLess(probs["UA-30"], 0.5)
+        # The mass moves to "other", i.e. to the allowed oblasts nobody named
+        self.assertGreater(limited.other, free.other)
+        self.assertAlmostEqual(total(limited), 1.0, places=9)
+
+    def test_mobile_correction(self) -> None:
+        observations = [obs("ip_api", "UA-30", "kyiv", r_obl=0.65, r_city=0.45)]
+        fixed_o, fixed_c, _ = score(observations, gazetteer(), NO_CORRECTION)
+        mob_o, mob_c, _ = score(observations, gazetteer(), NO_CORRECTION, mobile=True)
+        self.assertAlmostEqual(mob_o.best.probability, 0.65 * 0.6, places=9)
+        self.assertAlmostEqual(mob_c.best.probability, 0.45 * 0.3, places=9)
+        self.assertLess(mob_c.best.probability, fixed_c.best.probability)
+
+    def test_mobile_does_not_touch_whois(self) -> None:
+        observations = [obs("whois", "UA-74", r_obl=0.85)]
+        mob, _, _ = score(observations, gazetteer(), NO_CORRECTION, mobile=True)
+        self.assertAlmostEqual(mob.best.probability, 0.85, places=9)
+
+    def test_correlated_geoservices(self) -> None:
+        geo = [obs("maxmind", "UA-74", r_obl=0.7), obs("ip_api", "UA-74", r_obl=0.7),
+               obs("freeipapi", "UA-74", r_obl=0.7)]
+        indep = [obs("whois", "UA-74", r_obl=0.7), obs("ptr", "UA-74", r_obl=0.7),
+                 obs("geofeed", "UA-74", r_obl=0.7)]
+        geo_o, _, _ = score(geo, gazetteer(), NO_CORRECTION)
+        ind_o, _, _ = score(indep, gazetteer(), NO_CORRECTION)
+        self.assertLess(geo_o.best.probability, ind_o.best.probability)
+        self.assertLess(geo_o.best.probability, 0.99)
+
+    def test_radius(self) -> None:
+        near = score([obs("maxmind", "UA-74", "nizhyn", r_city=0.5, radius=20)],
+                     gazetteer(), NO_CORRECTION)[1]
+        mid = score([obs("maxmind", "UA-74", "nizhyn", r_city=0.5, radius=50)],
+                    gazetteer(), NO_CORRECTION)[1]
+        far = score([obs("maxmind", "UA-74", "nizhyn", r_city=0.5, radius=1000)],
+                    gazetteer(), NO_CORRECTION)[1]
+        self.assertAlmostEqual(near.best.probability, 0.5, places=9)
+        self.assertAlmostEqual(mid.best.probability, 0.5 * 0.85, places=9)
+        self.assertIsNone(far.best)
+
+
+class RoundingTest(unittest.TestCase):
+    def test_rounded_sum_is_100(self) -> None:
+        observations = [obs("whois", "UA-74", "nizhyn"), obs("maxmind", "UA-32", "brovary"),
+                        obs("ip_api", "UA-30", "kyiv"), obs("freeipapi", "UA-74", "chernihiv"),
+                        obs("ptr", "UA-74", "pryluky")]
+        oblast, city, _ = score(observations, gazetteer(), ModelParams())
+        for level in (oblast, city):
+            for top in (1, 2, 3):
+                variants = rounded_variants(level, top)
+                self.assertEqual(sum(p for _, p in variants), 100)
+                self.assertEqual(variants[-1][0], "інше")
+                self.assertEqual(len(variants), min(top, len(level.candidates)) + 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

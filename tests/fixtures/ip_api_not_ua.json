@@ -1,0 +1,4 @@
+{"status": "success", "country": "Poland", "countryCode": "PL", "region": "14",
+ "regionName": "Mazovia", "city": "Warsaw", "isp": "Example PL", "org": "",
+ "as": "AS64502 Example PL", "asname": "EXPL", "mobile": false, "proxy": false,
+ "hosting": true, "query": "198.51.100.19"}

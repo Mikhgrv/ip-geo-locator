@@ -1,0 +1,6 @@
+# RFC 8805 geofeed example
+198.51.100.0/24,UA,UA-74,Nizhyn,
+198.51.100.128/25,UA,UA-74,Nizhyn,16600
+198.51.101.0/24,UA,UA-32,Brovary,
+2001:db8::/32,UA,UA-30,Kyiv,
+not-a-prefix,UA,UA-74,Chernihiv,

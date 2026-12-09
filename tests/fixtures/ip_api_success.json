@@ -1,0 +1,4 @@
+{"status": "success", "country": "Ukraine", "countryCode": "UA", "region": "74",
+ "regionName": "Chernihiv Oblast", "city": "Chernihiv", "isp": "ExampleNet LLC",
+ "org": "SmallNet", "as": "AS64500 ExampleNet LLC", "asname": "EXNET-AS",
+ "mobile": false, "proxy": false, "hosting": false, "query": "198.51.100.17"}

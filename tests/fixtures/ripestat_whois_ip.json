@@ -1,0 +1,22 @@
+{"messages": [], "version": "4.1", "data_call_name": "whois", "status": "ok", "status_code": 200,
+ "data": {
+  "records": [
+   [{"key": "inetnum", "value": "198.51.100.0 - 198.51.103.255", "details_link": null},
+    {"key": "netname", "value": "UA-EXNET", "details_link": null},
+    {"key": "country", "value": "UA", "details_link": null},
+    {"key": "org", "value": "ORG-EX1-RIPE", "details_link": null},
+    {"key": "status", "value": "ALLOCATED PA", "details_link": null},
+    {"key": "source", "value": "RIPE", "details_link": null}],
+   [{"key": "inetnum", "value": "198.51.100.0 - 198.51.100.255", "details_link": null},
+    {"key": "netname", "value": "UA-SMALLNET-NIZHYN", "details_link": null},
+    {"key": "descr", "value": "SmallNet LLC", "details_link": null},
+    {"key": "descr", "value": "Nizhyn, Chernihiv region", "details_link": null},
+    {"key": "country", "value": "UA", "details_link": null},
+    {"key": "org", "value": "ORG-SN1-RIPE", "details_link": null},
+    {"key": "status", "value": "ASSIGNED PA", "details_link": null},
+    {"key": "remarks", "value": "Geofeed https://geofeed.example.net/geofeed.csv", "details_link": null},
+    {"key": "source", "value": "RIPE", "details_link": null}]
+  ],
+  "irr_records": [[{"key": "route", "value": "198.51.100.0/22", "details_link": null},
+                   {"key": "origin", "value": "64500", "details_link": null}]],
+  "authorities": ["ripe"], "resource": "198.51.100.17", "query_time": "2026-12-09T00:00:00"}}
