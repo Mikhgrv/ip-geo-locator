@@ -1,0 +1,117 @@
+# Probability model
+
+This document describes how `src/ip_geo_locator/scoring.py` turns the answers of the
+sources into probabilities. The code and this text must stay in sync.
+
+## 1. Observations
+
+Every source returns zero or one `Observation(source, oblast_code, city_key,
+reliability_oblast, reliability_city, details)`:
+
+- oblasts are ISO 3166-2:UA codes (`UA-74` Chernihiv oblast, `UA-30` Kyiv city,
+  `UA-32` Kyiv oblast, …; 27 units in total);
+- cities are keys from `data/ua_places.csv`. A city that is not in the list is kept as
+  `?<normalised name>` instead of being dropped;
+- a source may name only the oblast or only the city; it then votes only on that level.
+
+The base reliabilities `r` come from `[model]` in `config.ini`.
+
+## 2. Combination: naive Bayes with a symmetric error
+
+Each level (oblast, city) is computed separately. Let `K` be the number of possible values:
+27 for oblasts, `city_count` (default 460, about the number of cities of Ukraine) for cities.
+If the sources name more distinct values than `K − 1`, `K` is raised to `n + 1`.
+
+A source with reliability `r` is assumed to name the true value with probability `r` and,
+when it is wrong, to name any of the other `K − 1` values with equal probability. With a
+uniform prior, the likelihood of a candidate `c` is
+
+```
+L(c) = Π_s  [ r_s                 if source s named c
+              (1 − r_s) / (K − 1)  otherwise ]
+```
+
+All values nobody named share the same likelihood, so together ("other") they get
+
+```
+L(other) = (K − n) · Π_s (1 − r_s) / (K − 1)
+```
+
+where `n` is the number of named candidates. Everything is normalised so that
+`Σ L(c) + L(other) = 1`.
+
+Consequences:
+
+- one source: `P(c) = r`, `P(other) = 1 − r`;
+- two independent sources that agree give more than either alone;
+- sources that disagree split the probability between their candidates.
+
+## 3. Corrections of r
+
+Applied in this order before combining:
+
+1. **Global correction** `correction_percent`: `r_eff = r × (1 − correction_percent / 100)`
+   for every source and level.
+2. **Mobile network** (ASN in `mobile_asns` or the `mobile` flag from ip-api): for the
+   geolocation services and PTR, the city reliability is multiplied by 0.3 and the oblast
+   reliability by 0.6. The network type becomes "мобільна". The `hosting` flag of ip-api
+   sets the type "хостинг" (no change of r).
+3. **Accuracy radius** (MaxMind `accuracy_radius`, city level only): ≤ 25 km — no change;
+   ≤ 100 km — ×0.85; ≤ 500 km — ×0.6; larger — the city vote is ignored.
+4. **Correlated geolocation services.** MaxMind, ip-api and FreeIPAPI partly use the same
+   input data, so they are not independent. Every factor of these services in `L(c)` and
+   `L(other)` is raised to the power `1/√m`, where `m` is the number of these services that
+   answered with a location. Three services repeating one another therefore count roughly
+   like `√3 ≈ 1.7` services instead of 3 and cannot produce a false 99 %.
+5. **Operator territory** (`[territory]`): a named candidate outside the oblasts declared
+   for the ASN gets the factor 0.05. For the oblast level the "other" mass is reduced in
+   the same way for the unnamed oblasts outside the territory. On the city level only named
+   cities with a known oblast are penalised. Territory is a constraint, not a vote.
+
+No observation at all → the level is "невідомо" without percentages.
+
+## 4. Consistency
+
+The city is shown together with its oblast. If the most probable city lies in a different
+oblast than the most probable oblast, the note "суперечність між рівнями" is added and the
+oblast of the city is shown in brackets.
+
+## 5. Rounding
+
+The table shows the top `top_variants` candidates and "інше" (the remaining named
+candidates plus the "other" mass) as whole percents. The largest remainder method is used,
+so the shown numbers always add up to exactly 100.
+
+## 6. Assumptions
+
+- **Independence** of sources (except the correction for the geolocation services).
+  In reality whois, PTR and geofeed are all written by the same ISP and may share
+  the same mistake.
+- **Uniform prior**: every oblast (and every city) is equally likely before looking at the
+  data. Kyiv is in reality much more likely than a small town; this is deliberately ignored.
+- **Symmetric errors**: a wrong source picks any other value with equal probability. In
+  reality errors concentrate on neighbours and on the capital (head office addresses).
+
+Because of these assumptions, agreement of several sources on the **city** level quickly
+gives values close to 100 %: with `K = 460` a single agreeing vote changes the odds by a
+factor of several hundred. Treat high city percentages as "the sources agree", not as
+"certainly correct".
+
+## 7. Known limitations
+
+- **CGNAT and mobile operators**: thousands of subscribers from different regions share
+  the same address; the city is almost never determinable.
+- **Binding to the office**: whois addresses, PTR names and commercial databases often
+  point to the ISP's head office (often Kyiv) rather than to the subscriber.
+- **Small settlements**: they are missing from `ua_places.csv` and from commercial databases,
+  so they end up as the nearest bigger town or as "other".
+- **VPN, proxies, hosting** reflect the server, not the user.
+
+## 8. Why the reliabilities are estimates "by eye"
+
+No reference set of addresses with a known true location was available, so `r` values were
+not measured. They express the expected ordering of sources (geofeed > whois > PTR > MaxMind
+> ip-api > FreeIPAPI) and are deliberately moderate. `correction_percent` multiplies all of
+them by the same factor, making the output more cautious without changing which variant
+wins. If a reference set becomes available, the right `r` for a source is simply the share
+of addresses for which it named the correct value.

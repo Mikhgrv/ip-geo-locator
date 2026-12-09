@@ -1,0 +1,463 @@
+# ip-geo-locator
+
+[English](#english) · [Українська](#українська)
+
+---
+
+## English
+
+### Contents
+
+1. [Purpose and accuracy limits](#purpose-and-accuracy-limits)
+2. [Requirements and installation](#requirements-and-installation)
+3. [Running (CLI and GUI)](#running-cli-and-gui)
+4. [Building](#building)
+5. [Running on a new computer after git clone](#running-on-a-new-computer-after-git-clone)
+6. [Getting a free MaxMind key](#getting-a-free-maxmind-key)
+7. [Input file format](#input-file-format)
+8. [Services, free limits and terms of use](#services-free-limits-and-terms-of-use)
+9. [Output columns and example](#output-columns-and-example)
+10. [How to read the probabilities](#how-to-read-the-probabilities)
+
+### Purpose and accuracy limits
+
+`ip-geo-locator` takes a text file with IP addresses and, for every address, shows:
+
+- the provider (ASN, name, the `inetnum` network, sub-allocations of small ISPs);
+- the oblast and the city of Ukraine, each with a **probability**, plus the top 3 variants and "other";
+- the network type (fixed / mobile / hosting / unknown);
+- what every source said.
+
+Only free online services are used; no geolocation database is downloaded.
+
+Limits: an IP address can at best be tied to a network of about a /24 and to a
+settlement. It cannot find a street or a person. Mobile operators (CGNAT), VPNs,
+company networks routed through a head office, and small villages are often
+located wrongly or only to the oblast.
+
+### Requirements and installation
+
+- Python 3.8 or newer. Only the standard library is used: nothing to `pip install`.
+- For the GUI on Linux: the `python3-tk` package (`sudo apt install python3-tk`).
+  On Windows tkinter comes with the python.org installer.
+
+Installation is just getting the folder (`git clone` or a ZIP).
+
+### Running (CLI and GUI)
+
+```
+python ip_geo_locator.py examples/ips.txt
+python ip_geo_locator.py examples/ips.txt --config other.ini   # optional
+```
+
+The only required argument is the path to the file with IP addresses. Everything else is
+set in `config.ini` (every key has a Ukrainian comment). On start the program lists which
+sources are on and which are off and why (e.g. "MaxMind: no key in keys.ini").
+
+Results go to `results/<date-time>/`: `result.csv`, `result.txt`, `result.json`. A short
+table is also printed to the console.
+
+GUI: double-click `ip_geo_locator_gui.pyw` (or `python ip_geo_locator_gui.pyw`).
+Choose the file with "Огляд…", press "Запустити". The window shows progress, the result
+table (click a column header to sort), a log, and buttons to open the results folder,
+`result.csv` and `config.ini`. The window does not freeze: processing runs in a
+background thread and can be stopped with "Зупинити". The last chosen file is remembered
+in `.gui_state.json`.
+
+<!-- Screenshot: put a picture of the window at docs/img/gui.png and uncomment:
+![GUI window](docs/img/gui.png) -->
+
+### Building
+
+**Linux** — `scripts/build_linux.sh` (can be started from any folder):
+
+1. checks for `python3` 3.8+;
+2. runs the tests;
+3. builds `dist/ip_geo_locator.pyz` (zipapp) with `scripts/build_pyz.py`;
+4. copies `config.ini`, `keys.example.ini`, `data/` and `examples/` into `dist/`;
+5. makes the `.pyz` executable.
+
+Run: `cd dist && ./ip_geo_locator.pyz examples/ips.txt`.
+
+**Windows** — `scripts\build_windows.bat`:
+
+1. checks for Python (`py -3` or `python`);
+2. runs the tests;
+3. installs PyInstaller into a temporary virtual environment `.venv-build` (not into the system);
+4. builds `dist\ip_geo_locator.exe` (console) and `dist\ip_geo_locator_gui.exe` (window);
+5. copies `config.ini`, `keys.example.ini`, `data\`, `examples\` next to them.
+
+Run: `dist\ip_geo_locator.exe examples\ips.txt` or double-click `dist\ip_geo_locator_gui.exe`.
+
+PyInstaller is only a build tool; the program itself has no dependencies.
+`config.ini`, `keys.ini` and `data/` are always looked up **next to the program**
+(the script, `.pyz` or `.exe`), not in the current terminal folder.
+
+### Running on a new computer after git clone
+
+`keys.ini` is not stored in git (it is in `.gitignore`), so it has to be created again on
+every computer. You can use the same MaxMind key on several computers or create a separate
+key for each one in your MaxMind account.
+
+**Windows**
+
+1. Install Python 3.8+ from python.org (tick "Add python.exe to PATH").
+2. `git clone <repository URL>` and `cd ip-geo-locator`.
+3. `copy keys.example.ini keys.ini`, open `keys.ini` in Notepad and fill in `account_id`
+   and `license_key` (or set the environment variables `MAXMIND_ACCOUNT_ID` and
+   `MAXMIND_LICENSE_KEY`). Without a key the program works with the other sources.
+4. If needed, change `config.ini`.
+5. `python ip_geo_locator.py examples\ips.txt` or double-click `ip_geo_locator_gui.pyw`.
+
+**Linux**
+
+1. `sudo apt install python3 python3-tk git` (or the equivalent for your distribution).
+2. `git clone <repository URL> && cd ip-geo-locator`.
+3. `cp keys.example.ini keys.ini` and fill in the key (or `export MAXMIND_ACCOUNT_ID=...`
+   and `export MAXMIND_LICENSE_KEY=...`).
+4. If needed, change `config.ini`.
+5. `python3 ip_geo_locator.py examples/ips.txt` or `python3 ip_geo_locator_gui.pyw`.
+
+### Getting a free MaxMind key
+
+The program does not obtain the key by itself; do this once by hand:
+
+1. Open maxmind.com and sign up for **GeoLite** (free).
+2. Confirm your e-mail address from the letter MaxMind sends.
+3. Log in to your account.
+4. Open **Manage License Keys** (the "License Keys" section).
+5. Press **Generate new license key**.
+6. Copy the **Account ID** and the **License Key**. The key is shown **only once**, so save
+   it immediately.
+7. Put both values into `keys.ini`:
+
+```ini
+[maxmind]
+account_id = 123456
+license_key = xxxxxxxxxxxxxxxx
+```
+
+### Input file format
+
+One record per line. IPv4, IPv6 and CIDR are supported (for a subnet the network address is
+looked up and the whole subnet is shown). Empty lines and lines starting with `#` are
+skipped. The address is extracted with a regular expression, so you can paste log lines.
+Duplicates are processed once. Private, reserved and loopback addresses are marked
+"приватна / зарезервована" without any requests. Invalid lines do not stop the run; they
+appear in the table with a note and their line number.
+
+```
+# my addresses
+193.0.6.139
+2001:67c:2e8:22::c100:68b
+91.198.174.0/24
+2024-05-01 12:00:01 GET /index.html from 31.43.0.1 status=200
+```
+
+### Services, free limits and terms of use
+
+| Service | Key | Free limit | What happens when the limit is exceeded |
+|---|---|---|---|
+| RIPEstat Data API | no | fair use (about 4 requests/s recommended) | the source is skipped for that address with a note |
+| geofeed (RFC 8805) | no | file from the ISP, downloaded once per run, ≤ 20 MB, https only | skipped with a note |
+| PTR (reverse DNS) | no | your DNS resolver | skipped |
+| MaxMind GeoLite City web service | Account ID + License Key | 1000 requests/day | "daily limit reached" note |
+| ip-api.com | no | 45 requests/min | HTTP 429 → "too many requests" note |
+| FreeIPAPI | no | 60 requests/min | HTTP 429 → note |
+
+The first version has no cache, no rate limiting and no retries: on a large file some
+services will answer HTTP 429 and will simply be skipped for the remaining addresses.
+
+Terms of use:
+
+- **ip-api.com** free endpoint: **non-commercial use only** and **HTTP only, without
+  encryption** (HTTPS is a paid feature). The addresses you look up travel over the
+  network unencrypted. Switch it off (`ip_api = ні`) if that is not acceptable.
+- **MaxMind GeoLite**: requires attribution when you publish results: "This product
+  includes GeoLite data created by MaxMind, available from https://www.maxmind.com".
+- **RIPEstat**: the program sends `sourceapp=ip-geo-locator` as RIPE NCC asks.
+- **FreeIPAPI**: free tier, no key.
+
+### Output columns and example
+
+| Column | Meaning |
+|---|---|
+| IP | address or subnet from the input |
+| Префікс (BGP) | announced prefix (RIPEstat) |
+| ASN | autonomous system |
+| Провайдер | holder of the ASN (RIPEstat; otherwise MaxMind / ip-api / FreeIPAPI) |
+| Мережа (inetnum) | `netname` of the most specific inetnum; "субвиділення" when it belongs to another organisation or has status `ASSIGNED PA` (a small ISP on its upstream's addresses) |
+| Тип мережі | фіксована / мобільна / хостинг / невідомо |
+| Область, Імовірність області, % | most probable oblast |
+| Місто, Імовірність міста, % | most probable settlement (its oblast is added in brackets if it differs) |
+| Варіанти області / міста | top variants and "інше" (other); always sum to 100 |
+| Джерела | what every source said |
+| Примітки | notes: mobile operator, service errors, conflicts between levels, … |
+
+Example (`result.txt`, shortened; providers are fictional):
+
+```
+IP              ASN      Провайдер       Тип мережі  Область       %   Місто     %   Варіанти міста
+198.51.100.17   AS64500  ExampleNet LLC  фіксована   Чернігівська  77  Ніжин     63  Ніжин 63; інше 37
+203.0.113.5     AS64501  Mobile Op       мобільна    м. Київ       35  Київ      12  Київ 12; інше 88
+192.168.1.10                                                                         приватна / зарезервована
+```
+
+`result.json` contains everything: every observation of every source, the effective
+reliabilities, all candidates with their probabilities, the date and the model settings.
+
+### How to read the probabilities
+
+The percentages are computed from **reliability estimates** of the sources that are set
+"by eye" in `[model]` of `config.ini`, reduced by the overall `correction_percent`. They show
+the **relative confidence** of the program, i.e. which variant is more likely and how much
+the sources agree. They are **not** a measured accuracy: no calibration against reference
+data was done. See [docs/METHOD.md](docs/METHOD.md) for the model.
+
+To trust a source more or less, change its value (0…1). For example, if whois city names
+in your region are rarely right:
+
+```ini
+whois_city = 0.50
+```
+
+To make all percentages more cautious, raise the correction:
+
+```ini
+correction_percent = 20   ; every reliability is multiplied by 0.8
+```
+
+With one source (whois, oblast reliability 0.85, correction 10 %) the oblast gets
+0.85 × 0.9 ≈ 77 %. Two independent sources that agree give a higher value; sources that
+disagree split the probability between their variants.
+
+---
+
+## Українська
+
+### Зміст
+
+1. [Призначення і межа точності](#призначення-і-межа-точності)
+2. [Вимоги і встановлення](#вимоги-і-встановлення)
+3. [Запуск (командний рядок і вікно)](#запуск-командний-рядок-і-вікно)
+4. [Збірка](#збірка)
+5. [Запуск на новому комп'ютері після git clone](#запуск-на-новому-компютері-після-git-clone)
+6. [Як отримати безкоштовний ключ MaxMind](#як-отримати-безкоштовний-ключ-maxmind)
+7. [Формат вхідного файлу](#формат-вхідного-файлу)
+8. [Сервіси, безкоштовні ліміти й умови використання](#сервіси-безкоштовні-ліміти-й-умови-використання)
+9. [Колонки таблиці й приклад](#колонки-таблиці-й-приклад)
+10. [Як читати ймовірності](#як-читати-ймовірності)
+
+### Призначення і межа точності
+
+`ip-geo-locator` бере текстовий файл з IP-адресами і для кожної адреси показує:
+
+- провайдера (ASN, назву, мережу `inetnum`, субвиділення дрібних провайдерів);
+- область і населений пункт України з **імовірністю**, а також топ-3 варіанти й «інше»;
+- тип мережі (фіксована / мобільна / хостинг / невідомо);
+- що сказало кожне джерело.
+
+Використовуються лише безкоштовні онлайн-сервіси; бази геолокації не завантажуються.
+
+Межа точності: IP-адресу в кращому разі можна прив'язати до мережі розміром приблизно /24
+і до населеного пункту. Вулицю чи людину визначити неможливо. Мобільні оператори (CGNAT),
+VPN, мережі підприємств, що виходять в інтернет через головний офіс, і малі села часто
+визначаються неправильно або лише з точністю до області.
+
+### Вимоги і встановлення
+
+- Python 3.8 або новіший. Використовується лише стандартна бібліотека: нічого
+  встановлювати через `pip` не треба.
+- Для вікна на Linux: пакет `python3-tk` (`sudo apt install python3-tk`). На Windows
+  tkinter входить в інсталятор з python.org.
+
+Встановлення — це просто отримати папку (`git clone` або ZIP).
+
+### Запуск (командний рядок і вікно)
+
+```
+python ip_geo_locator.py examples/ips.txt
+python ip_geo_locator.py examples/ips.txt --config other.ini   # необов'язково
+```
+
+Єдиний обов'язковий аргумент — шлях до файлу з IP. Усе інше задається в `config.ini`
+(біля кожного параметра є коментар українською). При старті програма виводить, які
+джерела увімкнені, а які ні й чому (наприклад, «MaxMind: немає ключа в keys.ini»).
+
+Результати записуються в `results/<дата-час>/`: `result.csv`, `result.txt`, `result.json`.
+Коротка таблиця також виводиться в консоль.
+
+Вікно: подвійний клік по `ip_geo_locator_gui.pyw` (або `python ip_geo_locator_gui.pyw`).
+Виберіть файл кнопкою «Огляд…» і натисніть «Запустити». У вікні видно прогрес, таблицю
+результатів (клік по заголовку колонки сортує), журнал і кнопки «Відкрити папку з
+результатами», «Відкрити result.csv», «Редагувати config.ini». Вікно не зависає: обробка
+йде у фоновому потоці, її можна зупинити кнопкою «Зупинити». Останній вибраний файл
+запам'ятовується у `.gui_state.json`.
+
+<!-- Скріншот: покладіть знімок вікна в docs/img/gui.png і розкоментуйте:
+![Вікно програми](docs/img/gui.png) -->
+
+### Збірка
+
+**Linux** — `scripts/build_linux.sh` (можна запускати з будь-якої папки):
+
+1. перевіряє, що є `python3` версії 3.8+;
+2. запускає тести;
+3. збирає `dist/ip_geo_locator.pyz` (zipapp) через `scripts/build_pyz.py`;
+4. копіює в `dist/` файли `config.ini`, `keys.example.ini`, папки `data/` і `examples/`;
+5. робить `.pyz` виконуваним.
+
+Запуск: `cd dist && ./ip_geo_locator.pyz examples/ips.txt`.
+
+**Windows** — `scripts\build_windows.bat`:
+
+1. перевіряє, що є Python (`py -3` або `python`);
+2. запускає тести;
+3. встановлює PyInstaller у тимчасове віртуальне середовище `.venv-build` (не в систему);
+4. збирає `dist\ip_geo_locator.exe` (консольний) і `dist\ip_geo_locator_gui.exe` (віконний);
+5. копіює поруч `config.ini`, `keys.example.ini`, `data\`, `examples\`.
+
+Запуск: `dist\ip_geo_locator.exe examples\ips.txt` або подвійний клік по
+`dist\ip_geo_locator_gui.exe`.
+
+PyInstaller — лише інструмент збірки, сама програма залежностей не має.
+`config.ini`, `keys.ini` і `data/` завжди шукаються **поруч із програмою** (скриптом,
+`.pyz` або `.exe`), а не в поточній папці терміналу.
+
+### Запуск на новому комп'ютері після git clone
+
+`keys.ini` не зберігається в git (він у `.gitignore`), тому на кожному комп'ютері його
+треба створити заново. Той самий ключ MaxMind можна використовувати на кількох
+комп'ютерах або згенерувати окремий у кабінеті MaxMind.
+
+**Windows**
+
+1. Встановіть Python 3.8+ з python.org (позначте «Add python.exe to PATH»).
+2. `git clone <адреса репозиторію>` і `cd ip-geo-locator`.
+3. `copy keys.example.ini keys.ini`, відкрийте `keys.ini` у Блокноті й впишіть
+   `account_id` і `license_key` (або задайте змінні середовища `MAXMIND_ACCOUNT_ID` і
+   `MAXMIND_LICENSE_KEY`). Без ключа програма працює з рештою джерел.
+4. За потреби змініть `config.ini`.
+5. `python ip_geo_locator.py examples\ips.txt` або подвійний клік по `ip_geo_locator_gui.pyw`.
+
+**Linux**
+
+1. `sudo apt install python3 python3-tk git` (або відповідник для вашого дистрибутива).
+2. `git clone <адреса репозиторію> && cd ip-geo-locator`.
+3. `cp keys.example.ini keys.ini` і впишіть ключ (або `export MAXMIND_ACCOUNT_ID=...` і
+   `export MAXMIND_LICENSE_KEY=...`).
+4. За потреби змініть `config.ini`.
+5. `python3 ip_geo_locator.py examples/ips.txt` або `python3 ip_geo_locator_gui.pyw`.
+
+### Як отримати безкоштовний ключ MaxMind
+
+Програма сама ключ не отримує; це робиться один раз вручну:
+
+1. Відкрийте maxmind.com і зареєструйтеся в **GeoLite** (безкоштовно).
+2. Підтвердіть e-mail за посиланням з листа MaxMind.
+3. Увійдіть у кабінет.
+4. Відкрийте розділ **Manage License Keys** («License Keys»).
+5. Натисніть **Generate new license key**.
+6. Скопіюйте **Account ID** і **License Key**. Ключ показується **лише один раз**, тож
+   збережіть його одразу.
+7. Впишіть обидва значення в `keys.ini`:
+
+```ini
+[maxmind]
+account_id = 123456
+license_key = xxxxxxxxxxxxxxxx
+```
+
+### Формат вхідного файлу
+
+Один запис на рядок. Підтримуються IPv4, IPv6 і CIDR (для підмережі аналізується адреса
+мережі, у таблиці показується вся підмережа). Порожні рядки й рядки з `#` пропускаються.
+Адреса витягується регулярним виразом, тому можна вставити рядок логу. Дублікати
+обробляються один раз. Приватні, зарезервовані й loopback-адреси позначаються «приватна /
+зарезервована» без запитів. Некоректні рядки не зупиняють роботу: вони з'являються в
+таблиці з приміткою і номером рядка.
+
+```
+# мої адреси
+193.0.6.139
+2001:67c:2e8:22::c100:68b
+91.198.174.0/24
+2024-05-01 12:00:01 GET /index.html from 31.43.0.1 status=200
+```
+
+### Сервіси, безкоштовні ліміти й умови використання
+
+| Сервіс | Ключ | Безкоштовний ліміт | Що буде при перевищенні |
+|---|---|---|---|
+| RIPEstat Data API | ні | розумне використання (рекомендовано до ~4 запитів/с) | джерело для цієї адреси пропускається з приміткою |
+| geofeed (RFC 8805) | ні | файл провайдера, завантажується один раз за запуск, ≤ 20 МБ, лише https | пропускається з приміткою |
+| PTR (зворотний DNS) | ні | ваш DNS-сервер | пропускається |
+| MaxMind GeoLite City web service | Account ID + License Key | 1000 запитів на добу | примітка «вичерпано денний ліміт запитів» |
+| ip-api.com | ні | 45 запитів на хвилину | HTTP 429 → примітка «забагато запитів» |
+| FreeIPAPI | ні | 60 запитів на хвилину | HTTP 429 → примітка |
+
+У першій версії немає кешу, обмеження частоти й повторів: на великому файлі деякі сервіси
+відповідатимуть HTTP 429 і просто пропускатимуться для решти адрес.
+
+Умови використання:
+
+- **ip-api.com**, безкоштовна версія: **лише некомерційне використання** і **лише HTTP, без
+  шифрування** (HTTPS — платна функція). Адреси, які ви перевіряєте, передаються мережею
+  відкрито. Якщо це неприйнятно, вимкніть джерело (`ip_api = ні`).
+- **MaxMind GeoLite**: при публікації результатів потрібна атрибуція: «This product includes
+  GeoLite data created by MaxMind, available from https://www.maxmind.com».
+- **RIPEstat**: програма передає `sourceapp=ip-geo-locator`, як просить RIPE NCC.
+- **FreeIPAPI**: безкоштовний тариф без ключа.
+
+### Колонки таблиці й приклад
+
+| Колонка | Що означає |
+|---|---|
+| IP | адреса або підмережа з вхідного файлу |
+| Префікс (BGP) | анонсований префікс (RIPEstat) |
+| ASN | автономна система |
+| Провайдер | власник ASN (RIPEstat; інакше MaxMind / ip-api / FreeIPAPI) |
+| Мережа (inetnum) | `netname` найбільш специфічного inetnum; «субвиділення», якщо мережа належить іншій організації або має статус `ASSIGNED PA` (дрібний провайдер на адресах апстріму) |
+| Тип мережі | фіксована / мобільна / хостинг / невідомо |
+| Область, Імовірність області, % | найімовірніша область |
+| Місто, Імовірність міста, % | найімовірніший населений пункт (у дужках область, якщо вона інша) |
+| Варіанти області / міста | топ-варіанти й «інше»; сума завжди 100 |
+| Джерела | що сказало кожне джерело |
+| Примітки | мобільний оператор, помилки сервісів, суперечність між рівнями тощо |
+
+Приклад (`result.txt`, скорочено; провайдери вигадані):
+
+```
+IP              ASN      Провайдер       Тип мережі  Область       %   Місто     %   Варіанти міста
+198.51.100.17   AS64500  ExampleNet LLC  фіксована   Чернігівська  77  Ніжин     63  Ніжин 63; інше 37
+203.0.113.5     AS64501  Mobile Op       мобільна    м. Київ       35  Київ      12  Київ 12; інше 88
+192.168.1.10                                                                         приватна / зарезервована
+```
+
+`result.json` містить усе: кожне спостереження кожного джерела, ефективну надійність, усіх
+кандидатів з імовірностями, дату запиту й налаштування моделі.
+
+### Як читати ймовірності
+
+Відсотки розраховуються з **оцінок надійності** джерел, які задано «на око» в розділі
+`[model]` файлу `config.ini`, із загальною поправкою `correction_percent`. Вони показують
+**відносну впевненість** програми: який варіант імовірніший і наскільки джерела згодні між
+собою. Це **не** виміряна точність: калібрування за еталоном не робилося. Модель описано в
+[docs/METHOD.md](docs/METHOD.md).
+
+Щоб довіряти джерелу більше чи менше, змініть його значення (від 0 до 1). Наприклад, якщо
+назви міст у whois у вашому регіоні рідко правильні:
+
+```ini
+whois_city = 0.50
+```
+
+Щоб зробити всі відсотки обережнішими, збільште поправку:
+
+```ini
+correction_percent = 20   ; кожна надійність множиться на 0.8
+```
+
+З одним джерелом (whois, надійність області 0.85, поправка 10 %) область отримує
+0.85 × 0.9 ≈ 77 %. Два незалежні джерела, що збігаються, дають більше значення; джерела, що
+суперечать одне одному, ділять імовірність між своїми варіантами.
