@@ -1,0 +1,136 @@
+"""Small HTTP client on top of :mod:`urllib` with a timeout and clear error kinds."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import socket
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional
+
+from ip_geo_locator import __version__
+
+LOG = logging.getLogger(__name__)
+
+USER_AGENT = f"ip-geo-locator/{__version__} (Python urllib)"
+
+# Error kinds
+TIMEOUT = "timeout"
+RATE_LIMIT = "rate_limit"
+AUTH = "auth"
+NOT_FOUND = "not_found"
+HTTP = "http"
+NETWORK = "network"
+BAD_DATA = "bad_data"
+TOO_LARGE = "too_large"
+
+KIND_TEXT = {
+    TIMEOUT: "таймаут",
+    RATE_LIMIT: "забагато запитів (HTTP 429)",
+    AUTH: "неправильний ключ або немає доступу",
+    NOT_FOUND: "немає даних",
+    HTTP: "помилка сервера",
+    NETWORK: "немає з'єднання",
+    BAD_DATA: "незрозуміла відповідь",
+    TOO_LARGE: "файл завеликий",
+}
+
+
+class HttpError(Exception):
+    """A failed request. ``kind`` is one of the module constants."""
+
+    def __init__(self, kind: str, message: str = "", status: Optional[int] = None,
+                 body: bytes = b"") -> None:
+        super().__init__(message or kind)
+        self.kind = kind
+        self.status = status
+        self.body = body
+
+    @property
+    def user_text(self) -> str:
+        """Short Ukrainian description for the "Notes" column."""
+        text = KIND_TEXT.get(self.kind, self.kind)
+        if self.kind == HTTP and self.status:
+            text = f"{text} (HTTP {self.status})"
+        return text
+
+    def json_body(self) -> Optional[Dict[str, Any]]:
+        """Decode the error body as JSON when possible."""
+        try:
+            value = json.loads(self.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return value if isinstance(value, dict) else None
+
+
+@dataclass
+class HttpResponse:
+    """A successful response."""
+
+    status: int
+    body: bytes
+    headers: Dict[str, str] = field(default_factory=dict)
+
+    def json(self) -> Any:
+        """Decode the body as UTF-8 JSON."""
+        try:
+            return json.loads(self.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HttpError(BAD_DATA, f"invalid JSON: {exc}") from None
+
+
+class HttpClient:
+    """Performs GET requests. Replace it with a fake object in tests."""
+
+    def __init__(self, timeout: float = 10.0, user_agent: str = USER_AGENT) -> None:
+        self.timeout = timeout
+        self.user_agent = user_agent
+
+    def get(self, url: str, auth: Optional[tuple] = None,
+            max_bytes: Optional[int] = None) -> HttpResponse:
+        """GET ``url``; raise :class:`HttpError` on any problem."""
+        headers = {"User-Agent": self.user_agent, "Accept": "application/json, */*"}
+        if auth:
+            token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode("utf-8")).decode("ascii")
+            headers["Authorization"] = "Basic " + token
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        LOG.debug("GET %s", url)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as resp:
+                limit = max_bytes + 1 if max_bytes else -1
+                body = resp.read(limit)
+                if max_bytes and len(body) > max_bytes:
+                    raise HttpError(TOO_LARGE, f"more than {max_bytes} bytes")
+                return HttpResponse(resp.status, body, dict(resp.headers.items()))
+        except urllib.error.HTTPError as exc:
+            body = b""
+            try:
+                body = exc.read() or b""
+            except Exception:  # noqa: BLE001 - body is optional
+                body = b""
+            raise _classify_status(exc.code, body) from None
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, socket.timeout) or "timed out" in str(exc.reason):
+                raise HttpError(TIMEOUT, str(exc.reason)) from None
+            raise HttpError(NETWORK, str(exc.reason)) from None
+        except (socket.timeout, TimeoutError) as exc:
+            raise HttpError(TIMEOUT, str(exc)) from None
+        except (ConnectionError, OSError) as exc:
+            raise HttpError(NETWORK, str(exc)) from None
+
+    def get_json(self, url: str, auth: Optional[tuple] = None) -> Any:
+        """GET ``url`` and decode JSON."""
+        return self.get(url, auth=auth).json()
+
+
+def _classify_status(status: int, body: bytes) -> HttpError:
+    if status == 429:
+        return HttpError(RATE_LIMIT, "HTTP 429", status, body)
+    if status in (401, 402, 403):
+        return HttpError(AUTH, f"HTTP {status}", status, body)
+    if status == 404:
+        return HttpError(NOT_FOUND, "HTTP 404", status, body)
+    return HttpError(HTTP, f"HTTP {status}", status, body)
