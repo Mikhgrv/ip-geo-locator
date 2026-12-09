@@ -21,6 +21,7 @@ _SUFFIX_WORDS = {
     "область", "обл", "регіон", "oblast'", "ska oblast",
 }
 _TOKEN_RE = re.compile(r"[^0-9a-zа-яіїєґё]+")
+_PAREN_RE = re.compile(r"\([^)]*\)")
 
 _UK_TRANSLIT = {
     "а": "a", "б": "b", "в": "v", "г": "h", "ґ": "g", "д": "d", "е": "e", "є": "ie",
@@ -198,7 +199,7 @@ class Gazetteer:
         """Map a settlement name to a place key, or None when it is not in the list."""
         if not name:
             return None
-        norm = normalize(name)
+        norm = normalize(_PAREN_RE.sub(" ", name)) or normalize(name)
         for candidate in (norm, norm.replace(" ", ""), normalize(transliterate(norm))):
             if candidate in self._city_alias:
                 return self._city_alias[candidate]
@@ -211,8 +212,9 @@ class Gazetteer:
         key = self.find_city(name)
         if key:
             return key, self.city_name(key)
-        norm = normalize(name)
-        return ("?" + norm, name.strip()) if norm else (None, "")
+        base = _PAREN_RE.sub(" ", name).strip() or name.strip()
+        norm = normalize(base)
+        return ("?" + norm, base) if norm else (None, "")
 
     def find_in_text(self, text: str) -> List[TextMatch]:
         """Find whole-token mentions of settlements and oblasts in free text.

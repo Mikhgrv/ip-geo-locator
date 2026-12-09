@@ -55,6 +55,11 @@ class DictionaryTest(unittest.TestCase):
         self.assertEqual(g.find_region("whatever", "UA-63"), "UA-63")
         self.assertIsNone(g.find_region("Mazovia"))
 
+    def test_district_in_brackets(self) -> None:
+        g = gazetteer()
+        self.assertEqual(g.find_city("Kyiv (Darnyts'kyi District)"), "kyiv")
+        self.assertEqual(g.city_key_or_unknown("Horbachi (Lviv)"), ("?horbachi", "Horbachi"))
+
     def test_old_spellings(self) -> None:
         g = gazetteer()
         for name, key in [("Kiev", "kyiv"), ("Chernigov", "chernihiv"),

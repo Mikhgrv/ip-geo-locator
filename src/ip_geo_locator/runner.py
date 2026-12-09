@@ -61,7 +61,8 @@ class Processor:
             result.notes.append(entry.error or f"рядок {entry.line_no}: некоректний запис")
             return result
         if entry.duplicates:
-            result.notes.append("повторюється в рядках " + ", ".join(map(str, entry.duplicates)))
+            word = "рядку" if len(entry.duplicates) == 1 else "рядках"
+            result.notes.append(f"також у {word} " + ", ".join(map(str, entry.duplicates)))
         if not entry.is_public:
             result.status = STATUS_PRIVATE
             result.notes.insert(0, "приватна / зарезервована")
