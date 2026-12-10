@@ -37,11 +37,14 @@ class FakeHttp:
         self.rules = list(rules or [])
         self.calls: List[str] = []
         self.auth: List[Any] = []
+        self.pinned: List[Any] = []
 
     def get(self, url: str, auth: Optional[tuple] = None,
-            max_bytes: Optional[int] = None) -> HttpResponse:
+            max_bytes: Optional[int] = None,
+            pinned: Optional[Dict[str, str]] = None) -> HttpResponse:
         """Return the first matching reply or raise it if it is an exception."""
         self.calls.append(url)
+        self.pinned.append(pinned)
         self.auth.append(auth)
         for pattern, reply in self.rules:
             if pattern in url:

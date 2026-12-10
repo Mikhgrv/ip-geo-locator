@@ -121,7 +121,7 @@ class Ip2LocationSource(Source):
             result.summary = "—"
             return
         if country != "UA":
-            self.outside_ukraine(result, country)
+            self.outside_ukraine(result, country, region, city)
             return
         oblast = self.gazetteer.find_region(region if region != "-" else None)
         city_key, label = self.gazetteer.city_key_or_unknown(city if city != "-" else None)

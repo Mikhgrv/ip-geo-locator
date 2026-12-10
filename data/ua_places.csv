@@ -10,8 +10,8 @@ uzhhorod;Ужгород;UA-21;Ужгород|Uzhhorod|Uzhgorod
 zaporizhzhia;Запоріжжя;UA-23;Запоріжжя|Zaporizhzhia|Zaporozhye|Zaporizhia|Zaporozhe|Zaporizhzhya|Zaporozhie|Zaporojie|Zaporozh
 ivano-frankivsk;Івано-Франківськ;UA-26;Івано-Франківськ|Ivano-Frankivsk|Ivano-Frankovsk|Ivano Frankivsk|Frankivsk
 kropyvnytskyi;Кропивницький;UA-35;Кропивницький|Kropyvnytskyi|Kirovograd|Kirovohrad|Kropyvnytskyy|Kropivnitskiy
-sevastopol;Севастополь;UA-40;Севастополь|Sevastopol
-simferopol;Сімферополь;UA-43;Сімферополь|Simferopol
+sevastopol;Севастополь;UA-40;Севастополь|Sevastopol|Sevastopol'|Sebastopol
+simferopol;Сімферополь;UA-43;Сімферополь|Simferopol|Симферополь|Simferopol'
 lviv;Львів;UA-46;Львів|Lviv|Lvov|Lwow|Lemberg
 mykolaiv;Миколаїв;UA-48;Миколаїв|Mykolaiv|Nikolaev|Nikolayev|Mykolayiv
 odesa;Одеса;UA-51;Одеса|Odesa|Odessa
@@ -118,11 +118,31 @@ zolotonosha;Золотоноша;UA-71;Золотоноша|Zolotonosha
 zvenyhorodka;Звенигородка;UA-71;Звенигородка|Zvenyhorodka|Zvenigorodka
 kaniv;Канів;UA-71;Канів|Kaniv|Kanev
 novodnistrovsk;Новодністровськ;UA-77;Новодністровськ|Novodnistrovsk|Novodnestrovsk
-kerch;Керч;UA-43;Керч|Kerch
-yevpatoriia;Євпаторія;UA-43;Євпаторія|Yevpatoriia|Evpatoria|Yevpatoria
+kerch;Керч;UA-43;Керч|Kerch|Керчь|Kerch'
+yevpatoriia;Євпаторія;UA-43;Євпаторія|Yevpatoriia|Evpatoria|Yevpatoria|Yevpatoriya|Evpatoriya|Eupatoria|Евпатория
 yalta;Ялта;UA-43;Ялта|Yalta
-feodosiia;Феодосія;UA-43;Феодосія|Feodosiia|Feodosia|Feodosiya
-dzhankoi;Джанкой;UA-43;Джанкой|Dzhankoi|Dzhankoy
+feodosiia;Феодосія;UA-43;Феодосія|Feodosiia|Feodosia|Feodosiya|Феодосия
+dzhankoi;Джанкой;UA-43;Джанкой|Dzhankoi|Dzhankoy|Djankoy
+alushta;Алушта;UA-43;Алушта|Alushta
+sudak;Судак;UA-43;Судак|Sudak
+saky;Саки;UA-43;Саки|Saky|Saki
+bakhchysarai;Бахчисарай;UA-43;Бахчисарай|Bakhchysarai|Bakhchisaray|Bakhchisarai
+krasnoperekopsk;Красноперекопськ;UA-43;Красноперекопськ|Красноперекопск|Krasnoperekopsk|Yany Kapu
+armiansk;Армянськ;UA-43;Армянськ|Армянск|Armiansk|Armyansk
+bilohirsk-crimea;Білогірськ;UA-43;Білогірськ|Белогорск|Bilohirsk|Belogorsk
+staryi-krym;Старий Крим;UA-43;Старий Крим|Старый Крым|Staryi Krym|Stary Krym
+chornomorske;Чорноморське;UA-43;Чорноморське|Черноморское|Chornomorske|Chernomorskoye|Chernomorskoe
+shcholkine;Щолкіне;UA-43;Щолкіне|Щёлкино|Щелкино|Shcholkine|Shchyolkino|Shchelkino
+hvardiiske;Гвардійське;UA-43;Гвардійське|Гвардейское|Hvardiiske|Gvardeyskoye|Gvardeiskoe
+nyzhniohirskyi;Нижньогірський;UA-43;Нижньогірський|Нижнегорский|Nyzhniohirskyi|Nizhnegorskiy|Nizhnegorsky
+krasnohvardiiske;Красногвардійське;UA-43;Красногвардійське|Красногвардейское|Krasnohvardiiske|Krasnogvardeyskoye|Kurman
+rozdolne;Роздольне;UA-43;Роздольне|Раздольное|Rozdolne|Razdolnoye
+koktebel;Коктебель;UA-43;Коктебель|Koktebel
+hurzuf;Гурзуф;UA-43;Гурзуф|Hurzuf|Gurzuf
+alupka;Алупка;UA-43;Алупка|Alupka
+foros;Форос;UA-40;Форос|Foros
+balaklava;Балаклава;UA-40;Балаклава|Balaklava|Balaclava
+inkerman;Інкерман;UA-40;Інкерман|Инкерман|Inkerman
 nizhyn;Ніжин;UA-74;Ніжин|Nizhyn|Nezhin
 pryluky;Прилуки;UA-74;Прилуки|Pryluky|Priluki
 bakhmach;Бахмач;UA-74;Бахмач|Bakhmach

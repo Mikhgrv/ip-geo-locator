@@ -59,7 +59,7 @@ class ShodanSource(Source):
             "asn", "hostnames")}
         country = str(data.get("country_code") or "")
         if country and country != "UA":
-            self.outside_ukraine(result, country)
+            self.outside_ukraine(result, country, None, data.get("city"))
             return
         region = str(data.get("region_code") or "")
         oblast = self.gazetteer.find_region(None, region) if region else None

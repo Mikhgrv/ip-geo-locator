@@ -264,6 +264,23 @@ not the target's place. The routers after it belong to the target's side: their 
 owns them is only a weak *declared* vote (×0.4), as it is an office, often in Kyiv. It adds a few seconds per address, at most `[traceroute] timeout_seconds`
 (30). To switch it off: `[services] traceroute = ні` in `config.local.ini`.
 
+### Crimea
+
+Crimea and Sevastopol are Ukraine (АР Крим, UA-43; м. Севастополь, UA-40). Many
+services put them under country "RU". When a service says another country but its region
+or city is Crimean (Simferopol / Симферополь, Sevastopol, Yevpatoriya / Evpatoriya, Kerch,
+Yalta, Feodosiya, Alushta, Dzhankoy, Bakhchisaray, Saki, Krasnoperekopsk, Armyansk, Sudak
+and others, in Ukrainian, Russian and Latin spellings), the answer counts as a normal vote
+for АР Крим / Севастополь, with no "outside Ukraine" note. Geofeed codes RU-CR / RU-SEV are
+understood too. Only region *names* are used, because a foreign numeric code (e.g. Russian
+"43") means a different region.
+
+Geofeeds of Crimean networks are often on .ru domains that the local DNS does not
+resolve ("Temporary failure in name resolution"). Then the program asks DNS-over-HTTPS
+(`[geofeed] doh_url`, default `https://dns.google/resolve`) for the address and connects
+to it directly; TLS still checks the certificate for the real host name. The Sources
+column then says «(через DoH)». `[geofeed] doh = ні` turns this off.
+
 ### Output columns and example
 
 | Column | Meaning |
@@ -579,6 +596,23 @@ includes IP2Location LITE data available from https://lite.ip2location.com».
 власника мережі — лише слабке *заявлене* (×0,4), бо це офіс, часто київський. Додає кілька секунд на адресу,
 щонайбільше `[traceroute] timeout_seconds` (30). Вимкнути: `[services] traceroute = ні` у
 `config.local.ini`.
+
+### Крим
+
+Крим і Севастополь — це Україна (АР Крим, UA-43; м. Севастополь, UA-40). Багато сервісів
+записують їх як країну «RU». Якщо сервіс каже іншу країну, але його регіон чи місто кримські
+(Сімферополь / Симферополь / Simferopol, Севастополь, Євпаторія / Евпатория, Керч / Керчь,
+Ялта, Феодосія, Алушта, Джанкой, Бахчисарай, Саки, Красноперекопськ, Армянськ, Судак та
+інші, українською, російською й латиницею), відповідь зараховується як звичайний голос за
+АР Крим / Севастополь, без примітки «за межами України». Коди geofeed RU-CR / RU-SEV теж
+розпізнаються. Використовуються лише *назви* регіонів, бо чужий числовий код (наприклад,
+російський «43») означає інший регіон.
+
+Geofeed кримських мереж часто лежить на доменах .ru, які місцевий DNS не знаходить
+(«Temporary failure in name resolution»). Тоді програма питає адресу через DNS-over-HTTPS
+(`[geofeed] doh_url`, типово `https://dns.google/resolve`) і з'єднується з нею напряму;
+сертифікат при цьому перевіряється для справжнього імені сервера. У колонці «Джерела»
+з'явиться «(через DoH)». `[geofeed] doh = ні` вимикає це.
 
 ### Колонки таблиці й приклад
 

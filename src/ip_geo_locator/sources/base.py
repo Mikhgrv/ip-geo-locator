@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from ip_geo_locator.config import Settings
 from ip_geo_locator.http import HttpClient, HttpError
@@ -86,8 +86,46 @@ class Source:
             accuracy_radius_km=accuracy_radius_km,
         )
 
-    def outside_ukraine(self, result: SourceResult, country: str) -> None:
-        """Record that the service places the address outside Ukraine."""
+    def outside_ukraine(self, result: SourceResult, country: str,
+                        region: Optional[str] = None, city: Optional[str] = None) -> None:
+        """Record that the service places the address outside Ukraine.
+
+        Crimea and Sevastopol are Ukraine: when a service says "RU" (or any other
+        country) but its region or city is a Crimean one, the place is counted as
+        АР Крим / м. Севастополь with no "outside Ukraine" note. Only region
+        *names* are used here: a foreign numeric region code means something else.
+        """
+        place = crimean_place(self.gazetteer, region, city)
+        if place is not None:
+            oblast, city_key, label = place
+            result.observations.append(self.observation(
+                oblast, city_key, details=f"{country} / {region or ''} / {city or ''}",
+                city_label=label or None))
+            result.summary = f"{label or self.gazetteer.region_name(oblast)} ({country})"
+            result.info["country"] = "UA"
+            result.info["crimea_from"] = country
+            return
         result.notes.append(f"за межами України за даними {self.label} ({country or '?'})")
         result.summary = f"країна {country or '?'}"
         result.info["country"] = country
+
+
+CRIMEA_CODES = ("UA-43", "UA-40")
+
+
+def crimean_place(gazetteer, region: Optional[str], city: Optional[str]
+                  ) -> Optional[Tuple[str, Optional[str], str]]:
+    """``(oblast, city_key, label)`` when ``region`` or ``city`` is in Crimea/Sevastopol."""
+    code = gazetteer.find_region(region) if region and region.strip() not in ("-",) else None
+    if code not in CRIMEA_CODES:
+        code = None
+    key = gazetteer.find_city(city) if city and city.strip() not in ("-",) else None
+    if key and gazetteer.city_oblast(key) in CRIMEA_CODES:
+        return gazetteer.city_oblast(key), key, gazetteer.city_name(key)
+    if code:
+        if key or not city or city.strip() == "-":
+            return code, None, ""  # a known place outside Crimea is a mix-up: keep the region
+        unknown, label = gazetteer.city_key_or_unknown(city)
+        return code, unknown, label
+    return None
+

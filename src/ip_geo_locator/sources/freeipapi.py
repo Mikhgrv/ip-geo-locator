@@ -29,7 +29,8 @@ class FreeIpApiSource(Source):
         result.info["asn"] = int(asn) if asn.isdigit() else None
         country = str(data.get("countryCode") or "")
         if country != "UA":
-            self.outside_ukraine(result, country)
+            self.outside_ukraine(result, country, data.get("regionName"),
+                                 data.get("cityName"))
             return
         region_code = str(data.get("regionCode") or "")
         oblast = self.gazetteer.find_region(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import functools
+import http.client
 import re
 import json
 import logging
@@ -83,6 +85,39 @@ class HttpResponse:
             raise HttpError(BAD_DATA, f"invalid JSON: {exc}") from None
 
 
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS to a host whose address we already know (from DNS-over-HTTPS).
+
+    TLS still uses the host name for SNI and certificate checks; only the address
+    lookup is skipped. Hosts missing from ``pinned`` (redirects, proxies) resolve
+    as usual.
+    """
+
+    def __init__(self, host: str, *args: Any, pinned: Optional[Dict[str, str]] = None,
+                 **kwargs: Any) -> None:
+        super().__init__(host, *args, **kwargs)
+        self._pinned = pinned or {}
+
+    def connect(self) -> None:
+        address = self._pinned.get(self.host)
+        if address is None or self._tunnel_host:
+            super().connect()
+            return
+        sock = socket.create_connection((address, self.port), self.timeout,
+                                        self.source_address)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, pinned: Dict[str, str]) -> None:
+        super().__init__()
+        self._pinned = pinned
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(functools.partial(_PinnedHTTPSConnection, pinned=self._pinned),
+                            req, context=self._context)
+
+
 class HttpClient:
     """Performs GET requests. Replace it with a fake object in tests."""
 
@@ -91,8 +126,12 @@ class HttpClient:
         self.user_agent = user_agent
 
     def get(self, url: str, auth: Optional[tuple] = None,
-            max_bytes: Optional[int] = None) -> HttpResponse:
-        """GET ``url``; raise :class:`HttpError` on any problem."""
+            max_bytes: Optional[int] = None,
+            pinned: Optional[Dict[str, str]] = None) -> HttpResponse:
+        """GET ``url``; raise :class:`HttpError` on any problem.
+
+        ``pinned`` maps host names to IP addresses to connect to without asking DNS.
+        """
         headers = {"User-Agent": self.user_agent, "Accept": "application/json, */*"}
         if auth:
             token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode("utf-8")).decode("ascii")
@@ -100,7 +139,9 @@ class HttpClient:
         request = urllib.request.Request(url, headers=headers, method="GET")
         LOG.debug("GET %s", re.sub(r"([?&]key=)[^&]+", r"\1***", url))
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as resp:
+            opener = (urllib.request.build_opener(_PinnedHTTPSHandler(pinned)) if pinned
+                      else urllib.request.build_opener())
+            with opener.open(request, timeout=self.timeout) as resp:
                 limit = max_bytes + 1 if max_bytes else -1
                 body = resp.read(limit)
                 if max_bytes and len(body) > max_bytes:
@@ -135,3 +176,14 @@ def _classify_status(status: int, body: bytes) -> HttpError:
     if status == 404:
         return HttpError(NOT_FOUND, "HTTP 404", status, body)
     return HttpError(HTTP, f"HTTP {status}", status, body)
+
+
+_DNS_FAILURE = ("name resolution", "name or service not known", "getaddrinfo failed",
+                "nodename nor servname", "no address associated", "no such host",
+                "errno -2", "errno -3", "errno 11001", "errno 11004")
+
+
+def is_dns_failure(exc: HttpError) -> bool:
+    """True when the request failed because the host name could not be resolved."""
+    return exc.kind == NETWORK and any(m in str(exc).lower() for m in _DNS_FAILURE)
+

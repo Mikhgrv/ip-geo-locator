@@ -122,7 +122,7 @@ class ShodanWebSource(Source):
             return
         country = (facts.get("country") or "").strip()
         if country and country.lower() not in ("ukraine", "україна", "ua"):
-            self.outside_ukraine(result, country)
+            self.outside_ukraine(result, country, None, facts.get("city"))
             return
         city_key, label = self.gazetteer.city_key_or_unknown(facts.get("city"))
         oblast = self.gazetteer.city_oblast(city_key) if city_key else None

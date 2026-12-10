@@ -48,7 +48,10 @@ class MaxMindSource(Source):
         result.info["provider"] = traits.get("autonomous_system_organization") or ""
         country = str((data.get("country") or {}).get("iso_code") or "")
         if country != "UA":
-            self.outside_ukraine(result, country)
+            sub = (data.get("subdivisions") or [{}])[0]
+            self.outside_ukraine(
+                result, country, (sub.get("names") or {}).get("en"),
+                ((data.get("city") or {}).get("names") or {}).get("en"))
             return
         subdivisions = data.get("subdivisions") or []
         sub = subdivisions[0] if subdivisions else {}

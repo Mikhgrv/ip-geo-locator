@@ -9,7 +9,8 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Union
 
-from ip_geo_locator.http import HttpError
+from ip_geo_locator import doh
+from ip_geo_locator.http import HttpError, is_dns_failure
 from ip_geo_locator.models import GEOFEED, SourceResult
 from ip_geo_locator.sources.base import LookupContext, Source
 
@@ -69,6 +70,11 @@ def longest_match(entries: List[GeofeedEntry], ip: str) -> Optional[GeofeedEntry
     return best
 
 
+#: Region codes some geofeeds use for Crimea under a foreign country code.
+CRIMEA_REGIONS = {"RU-CR": "Crimea", "RU-SEV": "Sevastopol", "UA-43": "Crimea",
+                  "UA-40": "Sevastopol"}
+
+
 class GeofeedSource(Source):
     """Downloads each geofeed at most once per run (kept on this instance only)."""
 
@@ -77,6 +83,7 @@ class GeofeedSource(Source):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._feeds: Dict[str, Union[List[GeofeedEntry], HttpError]] = {}
+        self._via_doh: Dict[str, str] = {}
 
     def _load(self, url: str) -> List[GeofeedEntry]:
         cached = self._feeds.get(url)
@@ -85,7 +92,7 @@ class GeofeedSource(Source):
         if cached is not None:
             return cached
         try:
-            body = self.http.get(url, max_bytes=MAX_BYTES).body
+            body = self._download(url)
             entries = parse_geofeed(body.decode("utf-8", errors="replace"))
         except HttpError as exc:
             self._feeds[url] = exc
@@ -93,18 +100,46 @@ class GeofeedSource(Source):
         self._feeds[url] = entries
         return entries
 
+    def _download(self, url: str) -> bytes:
+        """The geofeed file; when the local DNS fails, ask DNS-over-HTTPS once."""
+        try:
+            return self.http.get(url, max_bytes=MAX_BYTES).body
+        except HttpError as exc:
+            host = doh.host_of(url)
+            if not (self.settings.geofeed_doh and host and is_dns_failure(exc)):
+                raise
+            try:
+                addresses = doh.resolve(self.http, self.settings.doh_url, host)
+            except HttpError as doh_exc:
+                raise HttpError(exc.kind, f"{exc}; DoH: {doh_exc}") from None
+            if not addresses:
+                raise HttpError(exc.kind, f"{exc}; DoH: no address for {host}") from None
+            body = self.http.get(url, max_bytes=MAX_BYTES,
+                                 pinned={host: addresses[0]}).body
+            self._via_doh[url] = addresses[0]
+            return body
+
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         url = find_geofeed_url(ctx.shared.get("whois") or {})
         if not url:
             result.summary = "немає посилання"
             return
         result.info["url"] = url
+        try:
+            self._lookup_feed(ctx, result, url)
+        finally:
+            if url in self._via_doh:
+                result.info["doh_address"] = self._via_doh[url]
+                result.summary = f"{result.summary or '—'} (через DoH)"
+
+    def _lookup_feed(self, ctx: LookupContext, result: SourceResult, url: str) -> None:
         entry = longest_match(self._load(url), ctx.ip)
         if entry is None:
             result.summary = "немає рядка"
             return
         if entry.country and entry.country != "UA":
-            self.outside_ukraine(result, entry.country)
+            self.outside_ukraine(result, entry.country,
+                                 CRIMEA_REGIONS.get((entry.region or "").upper()), entry.city)
             return
         oblast = self.gazetteer.find_region(None, entry.region) if entry.region else None
         city_key, label = self.gazetteer.city_key_or_unknown(entry.city)

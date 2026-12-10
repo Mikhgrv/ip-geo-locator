@@ -76,6 +76,8 @@ class Settings:
     shodan_key: str = ""
     shodan_decisive: bool = True
     shodan_web_interval: float = 10.0
+    geofeed_doh: bool = True
+    doh_url: str = "https://dns.google/resolve"
 
     def r(self, source: str, level: str) -> float:
         """Return the base reliability of ``source`` for ``level`` (oblast/city)."""
@@ -264,6 +266,11 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         settings.ip2location_file = ip2l
 
     settings.shodan_decisive = _bool(parser, "shodan", "decisive", True)
+    settings.geofeed_doh = _bool(parser, "geofeed", "doh", True)
+    if parser.has_option("geofeed", "doh_url"):
+        url = parser.get("geofeed", "doh_url").strip()
+        if url.lower().startswith("https://"):
+            settings.doh_url = url
     settings.shodan_web_interval = _number(parser, "shodan", "web_interval_seconds", 10, 10,
                                            3600)
     settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
