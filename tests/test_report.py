@@ -75,3 +75,19 @@ class ReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CityOutsideBestOblastTest(unittest.TestCase):
+    def test_city_from_other_oblast_is_only_a_hint(self) -> None:
+        result = IpResult(1, "x", "80.254.1.154")
+        result.observations = [
+            Observation("whois", "UA-23", None, 0.85, 0.7),
+            Observation("freeipapi", "UA-23", None, 0.6, 0.4),
+            Observation("geofeed", "UA-30", "kyiv", 0.95, 0.9),
+            Observation("maxmind", "UA-30", "kyiv", 0.7, 0.5)]
+        result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
+        self.assertEqual(result.oblast.best.key, "UA-23")
+        row = row_for(result, 3, gazetteer())
+        self.assertTrue(row["Місто"].startswith("невідомо, можливо Київ"))
+        self.assertEqual(row["Імовірність міста, %"], "")
+

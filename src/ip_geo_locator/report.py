@@ -87,7 +87,16 @@ def row_for(result: IpResult, top: int, gazetteer: Optional[Gazetteer] = None) -
         row["Варіанти області"] = _variants_text(obl_variants)
     else:
         row["Область"] = UNKNOWN
-    if best_city and city_variants:
+    kyiv_area = {"UA-30", "UA-32"}
+    mismatch = bool(best_city and best_obl and best_city.oblast_code
+                    and best_city.oblast_code != best_obl.key
+                    and not {best_city.oblast_code, best_obl.key} <= kyiv_area)
+    if mismatch and city_variants:
+        # No source named a city in the most likely oblast: do not show a city from
+        # another oblast as the answer, only as a hint.
+        row["Місто"] = f"{UNKNOWN}, можливо {best_city.label} {city_variants[0][1]}%"
+        row["Варіанти міста"] = _variants_text(city_variants)
+    elif best_city and city_variants:
         label = best_city.label
         if gazetteer and best_city.oblast_code and (
                 not best_obl or best_city.oblast_code != best_obl.key):
