@@ -10,3 +10,4 @@ build/
 # IP2Location LITE database files (downloaded by the user, not redistributed)
 IP2LOCATION-LITE-*
 *.BIN
+config.local.ini

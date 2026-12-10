@@ -80,9 +80,12 @@ def effective_votes(observations: List[Observation], params: ModelParams,
     m = len(geo_sources)
     geo_exponent = 1.0 / math.sqrt(m) if m > 1 else 1.0
 
-    regional = any(o.source in REGISTRY_SOURCES and o.oblast_code
-                   and o.oblast_code not in (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
-                   for o in observations)
+    # The provider's own geofeed decides: when it names a place, whois/PTR texts
+    # (often just the office address) do not overrule it.
+    geofeed = [o for o in observations if o.source == GEOFEED_SRC and o.oblast_code]
+    regional_obs = geofeed or [o for o in observations if o.source in REGISTRY_SOURCES]
+    regional = any(o.oblast_code and o.oblast_code not in (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
+                   for o in regional_obs)
     oblast_votes: List[Vote] = []
     city_votes: List[Vote] = []
     debug: List[Dict[str, Any]] = []

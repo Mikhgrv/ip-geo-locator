@@ -86,6 +86,10 @@ def app_dir() -> Path:
     return here.parents[2]
 
 
+#: Personal overrides next to config.ini; ignored by git, so ``git pull`` never conflicts.
+LOCAL_CONFIG_NAME = "config.local.ini"
+
+
 def default_config_path() -> Path:
     """Path of config.ini next to the program."""
     return app_dir() / "config.ini"
@@ -160,10 +164,14 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
     if not path.is_file():
         raise ConfigError(f"Файл налаштувань не знайдено: {path}")
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=None)
-    try:
-        parser.read(path, encoding="utf-8-sig")
-    except configparser.Error as exc:
-        raise ConfigError(f"Помилка у файлі {path}: {exc}") from None
+    local = path.with_name(LOCAL_CONFIG_NAME)
+    for file in (path, local):
+        if file is local and not file.is_file():
+            continue
+        try:
+            parser.read(file, encoding="utf-8-sig")
+        except configparser.Error as exc:
+            raise ConfigError(f"Помилка у файлі {file}: {exc}") from None
 
     config_dir = path.resolve().parent
     data_dir = config_dir / "data"

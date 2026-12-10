@@ -160,6 +160,16 @@ class AgglomerationTest(unittest.TestCase):
         self.assertTrue(any(row["kyiv_fallback"] for row in debug))
         self.assertAlmostEqual(total(oblast), 1.0, places=9)
 
+    def test_geofeed_kyiv_is_never_discounted(self) -> None:
+        # The provider's own geofeed says Kyiv; the org address in Zaporizhzhia is just
+        # the office. Kyiv must win and the databases must not be treated as fallback.
+        feed = obs("geofeed", "UA-30", "kyiv", 0.9, 0.85)
+        office = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
+        oblast, city, debug = score([feed, office] + self.GEO, gazetteer(), ModelParams())
+        self.assertEqual(oblast.best.key, "UA-30")
+        self.assertEqual(city.best.key, "kyiv")
+        self.assertFalse(any(row["kyiv_fallback"] for row in debug))
+
     def test_no_fallback_discount_for_other_cities(self) -> None:
         regional = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
         kharkiv = [obs("maxmind", "UA-63", "kharkiv", 0.7, 0.5),

@@ -37,6 +37,13 @@ class ConfigTest(unittest.TestCase):
                 load_settings(path)
         self.assertIn("[model] whois_city", str(ctx.exception))
 
+    def test_local_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, "[services]\ntimeout_seconds = 10\n")
+            (Path(tmp) / "config.local.ini").write_text(
+                "[services]\ntimeout_seconds = 25\n", encoding="utf-8")
+            self.assertEqual(load_settings(path).timeout_seconds, 25)
+
     def test_bad_bool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = self._write(tmp, "[services]\nptr = можливо\n")

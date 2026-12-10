@@ -105,7 +105,8 @@ key for each one in your MaxMind account.
 3. `copy keys.example.ini keys.ini`, open `keys.ini` in Notepad and fill in `account_id`
    and `license_key` (or set the environment variables `MAXMIND_ACCOUNT_ID` and
    `MAXMIND_LICENSE_KEY`). Without a key the program works with the other sources.
-4. If needed, change `config.ini`.
+4. To change settings, put only the changed keys into `config.local.ini` (same
+   sections as `config.ini`; it is not in git, so `git pull` never conflicts).
 5. `python ip_geo_locator.py examples\ips.txt` or double-click `ip_geo_locator_gui.pyw`.
 
 **Linux**
@@ -114,7 +115,8 @@ key for each one in your MaxMind account.
 2. `git clone <repository URL> && cd ip-geo-locator`.
 3. `cp keys.example.ini keys.ini` and fill in the key (or `export MAXMIND_ACCOUNT_ID=...`
    and `export MAXMIND_LICENSE_KEY=...`).
-4. If needed, change `config.ini`.
+4. To change settings, put only the changed keys into `config.local.ini` (same
+   sections as `config.ini`; it is not in git, so `git pull` never conflicts).
 5. `python3 ip_geo_locator.py examples/ips.txt` or `python3 ip_geo_locator_gui.pyw`.
 
 ### Getting a free MaxMind key
@@ -198,7 +200,9 @@ The inetnum, its `geofeed` and the organisation address are also read straight f
 RIPE Database (one search request per address), because RIPEstat's answer can miss
 them. When only the databases say "Kyiv" and the registry names no place, the note
 «Київ лише за геобазами» warns that this is likely their default. The column
-«Джерела» shows what each registry source found («місто не вказано», «немає посилання»).
+«Джерела» shows what each registry source found («місто не вказано», «немає посилання»). When the provider's own
+geofeed names a place (even Kyiv), it decides, and the whois address does not discount
+the databases.
 
 **Optional IP2Location LITE.** A free offline database can be added as one more source:
 register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
@@ -366,7 +370,8 @@ PyInstaller — лише інструмент збірки, сама прогр�
 3. `copy keys.example.ini keys.ini`, відкрийте `keys.ini` у Блокноті й впишіть
    `account_id` і `license_key` (або задайте змінні середовища `MAXMIND_ACCOUNT_ID` і
    `MAXMIND_LICENSE_KEY`). Без ключа програма працює з рештою джерел.
-4. За потреби змініть `config.ini`.
+4. Свої зміни налаштувань пишіть у `config.local.ini` (ті самі секції, що й у
+   `config.ini`, лише змінені ключі). Його немає в git, тож `git pull` не конфліктує.
 5. `python ip_geo_locator.py examples\ips.txt` або подвійний клік по `ip_geo_locator_gui.pyw`.
 
 **Linux**
@@ -375,7 +380,8 @@ PyInstaller — лише інструмент збірки, сама прогр�
 2. `git clone <адреса репозиторію> && cd ip-geo-locator`.
 3. `cp keys.example.ini keys.ini` і впишіть ключ (або `export MAXMIND_ACCOUNT_ID=...` і
    `export MAXMIND_LICENSE_KEY=...`).
-4. За потреби змініть `config.ini`.
+4. Свої зміни налаштувань пишіть у `config.local.ini` (ті самі секції, що й у
+   `config.ini`, лише змінені ключі). Його немає в git, тож `git pull` не конфліктує.
 5. `python3 ip_geo_locator.py examples/ips.txt` або `python3 ip_geo_locator_gui.pyw`.
 
 ### Як отримати безкоштовний ключ MaxMind
@@ -459,7 +465,8 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 бо у відповіді RIPEstat їх може не бути. Якщо «Київ» кажуть лише геобази, а реєстр
 місця не називає, примітка «Київ лише за геобазами» попереджає, що це, найімовірніше,
 їхнє значення за замовчуванням. Стовпець «Джерела» показує, що знайшли джерела
-реєстру («місто не вказано», «немає посилання»).
+реєстру («місто не вказано», «немає посилання»). Якщо власний geofeed провайдера
+називає місце (навіть Київ), вирішує він, і адреса з whois «Київ» від геобаз не знецінює.
 
 **Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
 джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`
