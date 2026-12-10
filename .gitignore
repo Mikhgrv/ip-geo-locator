@@ -7,3 +7,6 @@ build/
 .venv-build/
 *.spec
 .gui_state.json
+# IP2Location LITE database files (downloaded by the user, not redistributed)
+IP2LOCATION-LITE-*
+*.BIN

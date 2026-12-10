@@ -13,9 +13,10 @@ MAXMIND = "maxmind"
 IP_API = "ip_api"
 FREEIPAPI = "freeipapi"
 RIPESTAT = "ripestat"
+IP2LOCATION = "ip2location"
 
 #: Commercial geolocation services that partly share their input data.
-GEO_SERVICES = (MAXMIND, IP_API, FREEIPAPI)
+GEO_SERVICES = (MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
 
 #: Human readable labels used in the "Sources" column.
 SOURCE_LABELS = {
@@ -26,6 +27,7 @@ SOURCE_LABELS = {
     IP_API: "ip-api",
     FREEIPAPI: "FreeIPAPI",
     RIPESTAT: "RIPEstat",
+    IP2LOCATION: "IP2Location",
 }
 
 NETWORK_FIXED = "фіксована"

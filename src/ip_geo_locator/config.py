@@ -9,10 +9,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from ip_geo_locator.models import FREEIPAPI, GEOFEED, IP_API, MAXMIND, PTR, RIPESTAT, WHOIS
+from ip_geo_locator.models import (
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, WHOIS,
+)
 
-SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI)
-RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI)
+SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
+RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
 OUTPUT_FORMATS = ("csv", "txt", "json")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
@@ -23,6 +25,7 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "maxmind_oblast": 0.70, "maxmind_city": 0.50,
     "ip_api_oblast": 0.65, "ip_api_city": 0.45,
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
+    "ip2location_oblast": 0.55, "ip2location_city": 0.40,
 }
 
 TRUE_WORDS = {"так", "yes", "true", "1", "on", "y", "т", "да"}
@@ -44,6 +47,7 @@ class Settings:
     services: Dict[str, bool] = field(default_factory=dict)
     timeout_seconds: float = 10.0
     territory_file: Optional[Path] = None
+    ip2location_file: Optional[Path] = None
     mobile_asns: Set[int] = field(default_factory=set)
     reliability: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_RELIABILITY))
     correction_percent: float = 10.0
@@ -183,6 +187,15 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
             raise ConfigError(f"[territory] file: файл не знайдено: {territory}")
         settings.territory_file = territory
 
+    ip2l_raw = parser.get("ip2location", "file", fallback="").strip()
+    if ip2l_raw:
+        ip2l = Path(ip2l_raw).expanduser()
+        if not ip2l.is_absolute():
+            ip2l = config_dir / ip2l
+        if not ip2l.is_file():
+            raise ConfigError(f"[ip2location] file: файл не знайдено: {ip2l}")
+        settings.ip2location_file = ip2l
+
     settings.mobile_asns = parse_asn_list(
         parser.get("network_types", "mobile_asns", fallback=""), "[network_types] mobile_asns")
 
@@ -227,6 +240,7 @@ def describe_sources(settings: Settings) -> List[str]:
         MAXMIND: "MaxMind",
         IP_API: "ip-api.com",
         FREEIPAPI: "FreeIPAPI",
+        IP2LOCATION: "IP2Location LITE (локальний файл)",
     }
     for name in SERVICE_NAMES:
         label = labels[name]
@@ -236,6 +250,8 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  - {label}: вимкнено, немає ключа в keys.ini "
                          "(скопіюйте keys.example.ini у keys.ini і впишіть Account ID і "
                          "License Key, або задайте MAXMIND_ACCOUNT_ID і MAXMIND_LICENSE_KEY)")
+        elif name == IP2LOCATION and not settings.ip2location_file:
+            lines.append(f"  - {label}: файл не задано ([ip2location] file)")
         elif name == GEOFEED and not settings.enabled(RIPESTAT):
             lines.append(f"  - {label}: вимкнено, бо потрібен RIPEstat")
         elif name == MAXMIND:

@@ -6,11 +6,12 @@ from typing import List
 
 from ip_geo_locator.config import Settings
 from ip_geo_locator.http import HttpClient
-from ip_geo_locator.models import FREEIPAPI, GEOFEED, IP_API, MAXMIND, PTR, RIPESTAT
+from ip_geo_locator.models import FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.base import LookupContext, Source
 from ip_geo_locator.sources.freeipapi import FreeIpApiSource
 from ip_geo_locator.sources.geofeed import GeofeedSource
+from ip_geo_locator.sources.ip2location import Ip2LocationSource
 from ip_geo_locator.sources.ip_api import IpApiSource
 from ip_geo_locator.sources.maxmind_web import MaxMindSource
 from ip_geo_locator.sources.ptr import PtrSource
@@ -39,4 +40,6 @@ def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) ->
         sources.append(IpApiSource(settings, http, gazetteer))
     if settings.enabled(FREEIPAPI):
         sources.append(FreeIpApiSource(settings, http, gazetteer))
+    if settings.enabled(IP2LOCATION) and settings.ip2location_file:
+        sources.append(Ip2LocationSource(settings, http, gazetteer))
     return sources
