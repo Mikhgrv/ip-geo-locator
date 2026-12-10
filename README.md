@@ -218,6 +218,10 @@ Shodan's own geolocation often knows where a regional network really is when the
 and the free databases say "Kyiv". With `[shodan] decisive = так` (the default) Shodan's
 oblast is the answer and the sources that disagree are only listed in the note
 («вирішує Shodan; інші джерела: …»); `ні` makes it one vote among others (0.90 / 0.80).
+If Shodan names a place in Kyiv oblast (e.g. Ukrainka), the other sources' "Kyiv" is
+overruled too; if Shodan says just "Kyiv", sources naming a Kyiv-oblast suburb are kept.
+A city whose oblast is unknown, or when the oblast itself is unknown, is shown only as a
+hint («невідомо, можливо X») without a percentage.
 About one request per second. Whether a free account may do host lookups depends on
 Shodan's plans; otherwise the note says the key has no access.
 
@@ -530,7 +534,10 @@ Geofeed з «Київ», коли whois чи шлях вказують інше,
 власна геолокація часто знає, де насправді регіональна мережа, коли реєстр і безкоштовні
 бази кажуть «Київ». З `[shodan] decisive = так` (типово) відповідь береться з Shodan, а
 джерела, що кажуть інше, лише згадуються в примітці («вирішує Shodan; інші джерела: …»);
-`ні` — Shodan голосує нарівні з іншими (0,90 / 0,80). Приблизно 1 запит на секунду. Чи дає
+`ні` — Shodan голосує нарівні з іншими (0,90 / 0,80). Якщо Shodan називає місце в Київській
+області (наприклад, Українку), «Київ» інших джерел теж відкидається; якщо Shodan каже просто
+«Київ», джерела з передмістям залишаються. Місто з невідомою областю, або коли сама область
+невідома, показується лише підказкою («невідомо, можливо X») без відсотка. Приблизно 1 запит на секунду. Чи дає
 безкоштовний акаунт доступ до пошуку за IP, залежить від тарифу Shodan; якщо ні, примітка
 скаже, що ключ не має доступу.
 

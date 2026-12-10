@@ -91,3 +91,30 @@ class CityOutsideBestOblastTest(unittest.TestCase):
         self.assertTrue(row["Місто"].startswith("невідомо, можливо Київ"))
         self.assertEqual(row["Імовірність міста, %"], "")
 
+
+    def test_city_without_oblast_is_only_a_hint(self) -> None:
+        # outside Ukraine by geofeed, one database still names a village
+        result = IpResult(1, "x", "178.93.217.225")
+        result.observations = [Observation("freeipapi", None, "?horodok", 0.6, 0.4,
+                                           city_label="Horodok")]
+        result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
+        row = row_for(result, 3, gazetteer())
+        self.assertEqual(row["Область"], "невідомо")
+        self.assertEqual(row["Місто"], "невідомо, можливо Horodok")
+        self.assertEqual(row["Імовірність міста, %"], "")
+
+    def test_unknown_village_is_not_the_answer_for_another_oblast(self) -> None:
+        result = IpResult(1, "x", "178.92.45.207")
+        result.observations = [
+            Observation("maxmind", "UA-30", "kyiv", 0.7, 0.5),
+            Observation("freeipapi", None, "?bezliudivka", 0.6, 0.4,
+                        city_label="Bezliudivka"),
+            Observation("ip_api", None, "?bezliudivka", 0.65, 0.45,
+                        city_label="Bezliudivka")]
+        result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
+        row = row_for(result, 3, gazetteer())
+        self.assertEqual(row["Місто"], "невідомо, можливо Bezliudivka")
+        self.assertEqual(row["Імовірність міста, %"], "")
+
+    def test_zmiiv_is_in_kharkiv_oblast(self) -> None:
+        self.assertEqual(gazetteer().city_oblast(gazetteer().find_city("Zmiiv")), "UA-63")

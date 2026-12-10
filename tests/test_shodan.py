@@ -8,7 +8,7 @@ from unittest import mock
 from tests.helpers import FakeHttp, gazetteer, make_settings
 from tests.test_scoring import AgglomerationTest, obs
 from ip_geo_locator.http import AUTH, NOT_FOUND, HttpError
-from ip_geo_locator.scoring import ModelParams, score
+from ip_geo_locator.scoring import ModelParams, score, shodan_split
 from ip_geo_locator.sources import LookupContext, build_sources
 from ip_geo_locator.sources import shodan as shodan_mod
 from ip_geo_locator.sources.shodan import ShodanSource
@@ -74,6 +74,22 @@ class ShodanDecidesTest(unittest.TestCase):
         oblast, city, _ = score(self.VOTES, gazetteer(), ModelParams(shodan_decisive=True))
         self.assertEqual(oblast.best.key, "UA-23")
         self.assertEqual(city.best.key, "zaporizhzhia")
+
+    def test_shodan_suburb_beats_kyiv(self) -> None:
+        # Lucky Net: Shodan says Ukrainka (Kyiv oblast), everything else says Kyiv
+        votes = [obs("shodan", "UA-32", "ukrainka", 0.9, 0.8),
+                 obs("whois", "UA-30", "kyiv", 0.51, 0.42),
+                 obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)] + AgglomerationTest.GEO
+        oblast, city, _ = score(votes, gazetteer(), ModelParams(shodan_decisive=True))
+        self.assertEqual(oblast.best.key, "UA-32")
+        self.assertEqual(city.best.key, "ukrainka")
+
+    def test_shodan_kyiv_keeps_suburbs(self) -> None:
+        votes = [obs("shodan", "UA-30", "kyiv", 0.9, 0.8),
+                 obs("whois", "UA-32", "ukrainka", 0.51, 0.42)]
+        kept, overruled = shodan_split(votes, gazetteer())
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(overruled, [])
 
     def test_shodan_votes_when_not_decisive(self) -> None:
         oblast, _, _ = score(self.VOTES, gazetteer(), ModelParams(shodan_decisive=False))

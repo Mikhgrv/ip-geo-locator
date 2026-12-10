@@ -282,14 +282,19 @@ def shodan_split(observations: List[Observation], gazetteer: Gazetteer
                  ) -> Tuple[List[Observation], List[Observation]]:
     """``(kept, overruled)`` when Shodan names an oblast and is set to decide.
 
-    Kept are Shodan and every source that agrees with its oblast (Kyiv city and
-    Kyiv oblast count as one area); the others are overruled.
+    Kept are Shodan and every source that agrees with its oblast; the others are
+    overruled. When Shodan says just "Kyiv", sources naming a place in Kyiv oblast
+    are kept too (Shodan often puts the suburbs in Kyiv). When Shodan names a place
+    in Kyiv oblast (Ukrainka, Obukhiv), the "Kyiv" of the other sources is
+    overruled, otherwise it would outvote Shodan.
     """
     shodan = next((o for o in observations if o.source == SHODAN and o.oblast_code), None)
     if shodan is None:
         return observations, []
-    kyiv = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
-    area = kyiv if shodan.oblast_code in kyiv else {shodan.oblast_code}
+    if shodan.oblast_code == KYIV_CITY_CODE:
+        area = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
+    else:
+        area = {shodan.oblast_code}
     kept, overruled = [], []
     for obs in observations:
         code = obs.oblast_code or gazetteer.city_oblast(obs.city_key)

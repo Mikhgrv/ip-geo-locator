@@ -91,7 +91,13 @@ def row_for(result: IpResult, top: int, gazetteer: Optional[Gazetteer] = None) -
     mismatch = bool(best_city and best_obl and best_city.oblast_code
                     and best_city.oblast_code != best_obl.key
                     and not {best_city.oblast_code, best_obl.key} <= kyiv_area)
-    if mismatch and city_variants:
+    # a city whose oblast nobody knows, or with no oblast at all, is only a hint
+    loose = bool(best_city and city_variants and (
+        not best_obl or not obl_variants or not best_city.oblast_code))
+    if loose:
+        row["Місто"] = f"{UNKNOWN}, можливо {best_city.label}"
+        row["Варіанти міста"] = _variants_text(city_variants)
+    elif mismatch and city_variants:
         # No source named a city in the most likely oblast: do not show a city from
         # another oblast as the answer, only as a hint.
         row["Місто"] = f"{UNKNOWN}, можливо {best_city.label} {city_variants[0][1]}%"
