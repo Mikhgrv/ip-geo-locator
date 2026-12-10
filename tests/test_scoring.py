@@ -76,14 +76,23 @@ class CorrectionsTest(unittest.TestCase):
     def test_territory_constraint(self) -> None:
         observations = [obs("maxmind", "UA-30", "kyiv", r_obl=0.7)]
         free, _, _ = score(observations, gazetteer(), NO_CORRECTION)
-        limited, _, _ = score(observations, gazetteer(), NO_CORRECTION,
-                              allowed_oblasts={"UA-74", "UA-32", "UA-59"})
+        limited, city, _ = score(observations, gazetteer(), NO_CORRECTION,
+                                 allowed_oblasts={"UA-74", "UA-32", "UA-59"})
         probs = {c.key: c.probability for c in limited.candidates}
         self.assertAlmostEqual(free.best.probability, 0.7, places=9)
-        self.assertLess(probs["UA-30"], 0.5)
-        # The mass moves to "other", i.e. to the allowed oblasts nobody named
-        self.assertGreater(limited.other, free.other)
+        # outside the operator's territory is ruled out
+        self.assertEqual(probs.get("UA-30", 0.0), 0.0)
+        # the allowed oblasts nobody named are shown as equal candidates
+        self.assertAlmostEqual(probs["UA-74"], probs["UA-59"], places=9)
         self.assertAlmostEqual(total(limited), 1.0, places=9)
+        self.assertTrue(all(c.key != "kyiv" or c.probability == 0 for c in city.candidates))
+
+    def test_territory_beats_unanimous_databases(self) -> None:
+        votes = [obs("whois", "UA-23", "zaporizhzhia", 0.5, 0.4),
+                 obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)] + AgglomerationTest.GEO
+        oblast, city, _ = score(votes, gazetteer(), ModelParams(), allowed_oblasts={"UA-23"})
+        self.assertEqual(oblast.best.key, "UA-23")
+        self.assertEqual(city.best.key, "zaporizhzhia")
 
     def test_mobile_correction(self) -> None:
         observations = [obs("ip_api", "UA-74", "nizhyn", r_obl=0.65, r_city=0.45)]
@@ -217,3 +226,20 @@ class AgglomerationTest(unittest.TestCase):
         probs = {c.key: c.probability for c in city.candidates}
         # symmetric model without agglomeration credit: the stronger source wins clearly
         self.assertGreater(probs["kyiv"], probs["boiarka"])
+
+
+class DisagreementNoteTest(unittest.TestCase):
+    def test_registry_place_is_never_hidden(self) -> None:
+        # 192.162.142.199: only the org address says Zaporizhzhia, all else says Kyiv
+        from ip_geo_locator.models import IpResult
+        from ip_geo_locator.runner import disagreement_note
+        result = IpResult(1, "x", "192.0.2.1")
+        result.observations = [
+            obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6),
+            obs("geofeed", "UA-30", "kyiv", 0.95, 0.9),
+            obs("traceroute_net", "UA-30", "kyiv", 0.3, 0.22)] + AgglomerationTest.GEO
+        result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
+        self.assertEqual(result.oblast.best.key, "UA-30")
+        note = disagreement_note(result, gazetteer())
+        self.assertIn("Запорізька", note)
+        self.assertIn("whois", note)

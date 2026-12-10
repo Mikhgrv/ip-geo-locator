@@ -63,10 +63,11 @@ Applied in this order before combining:
    `L(other)` is raised to the power `1/√m`, where `m` is the number of these services that
    answered with a location. Three services repeating one another therefore count roughly
    like `√3 ≈ 1.7` services instead of 3 and cannot produce a false 99 %.
-5. **Operator territory** (`[territory]`): a named candidate outside the oblasts declared
-   for the ASN gets the factor 0.05. For the oblast level the "other" mass is reduced in
-   the same way for the unnamed oblasts outside the territory. On the city level only named
-   cities with a known oblast are penalised. Territory is a constraint, not a vote.
+5. **Operator territory** (`[territory]`): a hard constraint, filled by the user from
+   what they know (licence register, coverage maps). Candidates outside the oblasts listed
+   for the ASN get probability 0, however many sources name them; when nobody names an
+   allowed oblast, up to five allowed oblasts are shown as equal candidates. The note
+   «за файлом територій ASxxx працює лише в: …» marks when it overruled a source.
 
 6. **Kyiv agglomeration.** Geolocation databases usually report any address of Kyiv
    oblast near the capital as "Kyiv". For a vote of a geolocation service (MaxMind,
@@ -100,12 +101,14 @@ aut-num texts often show the ISP's head office, hence the lower trust.
 router (not hop 1: home routers and Wi-Fi often answer slower than routers farther
 away) or `[traceroute] baseline_ms`. `max_km = excess · km_per_ms + 100 km`; oblasts
 whose centre minus their reach (110 km, Kyiv oblast 150 km, Kyiv 20 km) lie farther from
-the vantage point get the territory factor ×0.05 (intersected with the territory file).
+the vantage point are ruled out like a territory (intersected with the territory file).
 An exchange point (`ix.net.ua`, `dtel-ix`, `ua-ix`) marks the hand-over in Kyiv and is
 never a vote; routers before it are our own side and never vote. Of the routers after
 it (or, without one, within 2 ms of the target) the nearest to the target votes with
-`traceroute_oblast`/`traceroute_city` (0.75/0.55): by its name, or by the RIPE inetnum /
-organisation address of its network (at most two RIPE DB searches per address).
+`traceroute_oblast`/`traceroute_city` (0.75/0.55) when its *name* names a place. Without
+such a name, the RIPE address of the network owning the router is used, but only as a
+weak *declared* vote (×0.4, source «власник вузла»): it is the owner's office, which for
+a regional network is often Kyiv (at most two RIPE DB searches per address).
 
 ## 3c. No source decides alone
 
@@ -119,7 +122,9 @@ organisation address of its network (at most two RIPE DB searches per address).
   `P(city) = P(oblast) · P_city(city) / (Σ P_city(named cities of the oblast) +
   P_city(other) · P(oblast))`; Kyiv city is its own oblast. So a city never gets more
   than its oblast.
-* When the two leading oblasts both have ≥ 5%, the note lists which sources back each.
+* The note «джерела розходяться» lists the leading oblast and the strongest other one
+  with their sources; a place named by the registry or the path is shown even when the
+  model gives it little weight.
 
 ## 4. Consistency
 

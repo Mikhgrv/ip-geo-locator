@@ -14,7 +14,7 @@ from ip_geo_locator.config import Settings
 from ip_geo_locator.http import NETWORK, HttpClient
 from ip_geo_locator.input_reader import InputEntry, read_input
 from ip_geo_locator.models import (
-    FREEIPAPI, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
+    FREEIPAPI, GEO_SERVICES, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
     NETWORK_UNKNOWN, PTR, RIPESTAT, WHOIS, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
     SourceResult,
 )
@@ -85,7 +85,12 @@ class Processor:
 
         mobile = result.network_type == NETWORK_MOBILE
         asn_value = int(result.asn[2:]) if result.asn.startswith("AS") else None
-        allowed = combine_constraints(self.territory.allowed(asn_value), result.sources)
+        territory = self.territory.allowed(asn_value)
+        allowed = combine_constraints(territory, result.sources)
+        if territory and any(o.oblast_code and o.oblast_code not in territory
+                             for o in result.observations):
+            names = ", ".join(self.gazetteer.region_name(c) for c in sorted(territory))
+            result.notes.append(f"за файлом територій {result.asn} працює лише в: {names}")
         result.oblast, result.city, result.effective = score(
             result.observations, self.gazetteer, self.params, mobile=mobile,
             allowed_oblasts=allowed)
@@ -138,24 +143,32 @@ DISAGREEMENT_MIN = 0.05
 
 def disagreement_note(result: IpResult, gazetteer: Gazetteer) -> Optional[str]:
     """"джерела розходяться: <oblast> — <sources>; <oblast> — <sources>" or None."""
-    top = [c for c in result.oblast.candidates[:2] if c.probability >= DISAGREEMENT_MIN]
-    if len(top) < 2:
+    cands = result.oblast.candidates
+    if len(cands) < 2:
         return None
 
     def group(code: Optional[str]) -> Optional[str]:
         return KYIV_CITY_CODE if code == KYIV_OBLAST_CODE else code
 
-    parts = []
-    for cand in top:
-        names = []
+    def backers(code: str) -> List[str]:
+        names: List[str] = []
         for obs in result.observations:
             label = SOURCE_LABELS.get(obs.source, obs.source)
-            if group(obs.oblast_code) == group(cand.key) and label not in names:
+            if group(obs.oblast_code) == group(code) and label not in names:
                 names.append(label)
-        if not names:
-            return None
-        parts.append(f"{gazetteer.region_name(cand.key)} "
-                     f"{round(cand.probability * 100)}% — {', '.join(names)}")
+        return names
+
+    best = cands[0]
+    # The strongest other place that is either likely or named by the registry or
+    # the path: a disagreement is shown even when the model gives it little weight.
+    second = next((c for c in cands[1:] if group(c.key) != group(best.key) and (
+        c.probability >= DISAGREEMENT_MIN or any(
+            o.source not in GEO_SERVICES and group(o.oblast_code) == group(c.key)
+            for o in result.observations))), None)
+    if second is None or not backers(best.key) or not backers(second.key):
+        return None
+    parts = [f"{gazetteer.region_name(c.key)} {round(c.probability * 100)}% — "
+             f"{', '.join(backers(c.key))}" for c in (best, second)]
     return "джерела розходяться: " + "; ".join(parts)
 
 

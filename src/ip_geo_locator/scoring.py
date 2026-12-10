@@ -7,11 +7,12 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, TRACEROUTE, WHOIS as WHOIS_SRC, Candidate,
+    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, TRACEROUTE, TRACEROUTE_NET,
+    WHOIS as WHOIS_SRC, Candidate,
     LevelEstimate, Observation,
 )
 from ip_geo_locator.places import Gazetteer
-from ip_geo_locator.sources.territory import OUTSIDE_FACTOR
+from ip_geo_locator.sources.territory import MAX_SPREAD, OUTSIDE_FACTOR
 
 OBLAST_COUNT = 27
 
@@ -37,7 +38,7 @@ SUBURB_OBLAST_FACTOR = 0.2
 #: the databases' votes for the oblast "Kyiv city" are multiplied by this factor and
 #: their votes for the city Kyiv are ignored.
 KYIV_FALLBACK_FACTOR = 0.15
-REGISTRY_SOURCES = (GEOFEED_SRC, WHOIS_SRC, PTR)
+REGISTRY_SOURCES = (GEOFEED_SRC, WHOIS_SRC, PTR, TRACEROUTE_NET)
 #: What the operator *declares* (registry data) and what the network *shows*
 #: (the traceroute path).
 DECLARED_SOURCES = REGISTRY_SOURCES
@@ -288,10 +289,19 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
 
     probs, other, dbg = combine(oblast_votes, OBLAST_COUNT, penalty, other_penalty,
                                 oblast_affinity)
+    if allowed_oblasts and other > 0:
+        # outside the territory has no mass left, so "other" is the allowed oblasts
+        # nobody named; with few of them, show them by name
+        unnamed = sorted(set(allowed_oblasts) - set(probs))
+        if 0 < len(unnamed) <= MAX_SPREAD:
+            probs = dict(probs)
+            for code in unnamed:
+                probs[code] = other / len(unnamed)
+            other = 0.0
     probs, other = cap_best(probs, other, oblast_votes)
-    oblast = LevelEstimate(observed=bool(oblast_votes), other=other, debug=dbg)
+    oblast = LevelEstimate(observed=bool(oblast_votes) or bool(probs), other=other, debug=dbg)
     oblast.candidates = sorted(
-        (Candidate(c, gazetteer.region_name(c), p, c) for c, p in probs.items()),
+        (Candidate(c, gazetteer.region_name(c), p, c) for c, p in probs.items() if p > 0),
         key=lambda cand: -cand.probability)
 
     # City level
@@ -312,7 +322,7 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
     city.candidates = sorted(
         (Candidate(c, gazetteer.city_name(c) if not c.startswith("?") else labels.get(c, c[1:]),
                    p, gazetteer.city_oblast(c))
-         for c, p in probs.items()),
+         for c, p in probs.items() if p > 0),
         key=lambda cand: -cand.probability)
     return oblast, city, debug
 

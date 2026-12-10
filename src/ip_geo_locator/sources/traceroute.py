@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.http import HttpError
-from ip_geo_locator.models import TRACEROUTE, SourceResult
+from ip_geo_locator.models import TRACEROUTE, TRACEROUTE_NET, Observation, SourceResult
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.base import LookupContext, Source
 from ip_geo_locator.sources.ripestat import _range_size, search_objects, search_url
@@ -35,6 +35,9 @@ from ip_geo_locator.sources.whois_text import text_vote
 
 #: How many routers on the target's side are looked up in the RIPE DB.
 MAX_OWNER_LOOKUPS = 2
+#: The owner's registry address is only its office (often Kyiv for a regional
+#: network), so it is a weak *declared* vote, not observed evidence.
+OWNER_FACTOR = 0.4
 
 #: Oblast centres (lat, lon). Used only for the distance bound.
 OBLAST_CENTRES: Dict[str, Tuple[float, float]] = {
@@ -292,12 +295,6 @@ class TracerouteSource(Source):
             city = hop_place(self.gazetteer, hop.host) if hop.host else None
             oblast = self.gazetteer.city_oblast(city) if city else None
             details = f"вузол {hop.number}: {hop.host}"
-            if not city and hop.ip and _public(hop.ip) and lookups < MAX_OWNER_LOOKUPS:
-                lookups += 1
-                owner = self.owner_place(hop.ip)
-                if owner:
-                    city, oblast = owner["city"], owner["oblast"]
-                    details = f"вузол {hop.number}: {hop.ip}, мережа {owner['netname']}"
             if city or oblast:
                 label = self.gazetteer.city_name(city) if city else None
                 result.observations.append(self.observation(
@@ -305,4 +302,20 @@ class TracerouteSource(Source):
                 result.info["hop"] = details
                 parts.append(f"шлях: {label or self.gazetteer.region_name(oblast)}")
                 break
+            if hop.ip and _public(hop.ip) and lookups < MAX_OWNER_LOOKUPS:
+                lookups += 1
+                owner = self.owner_place(hop.ip)
+                if owner and (owner["city"] or owner["oblast"]):
+                    label = self.gazetteer.city_name(owner["city"]) if owner["city"] else None
+                    details = f"вузол {hop.number}: {hop.ip}, мережа {owner['netname']}"
+                    result.observations.append(Observation(
+                        source=TRACEROUTE_NET, oblast_code=owner["oblast"],
+                        city_key=owner["city"],
+                        reliability_oblast=self.settings.r(TRACEROUTE, "oblast") * OWNER_FACTOR,
+                        reliability_city=self.settings.r(TRACEROUTE, "city") * OWNER_FACTOR,
+                        details=details, city_label=label))
+                    result.info["hop_owner"] = details
+                    parts.append("власник вузла: "
+                                 f"{label or self.gazetteer.region_name(owner['oblast'])}")
+                    break
         result.summary = ", ".join(parts) or "—"

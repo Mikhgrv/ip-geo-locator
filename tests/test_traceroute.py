@@ -171,7 +171,8 @@ class PathOwnerTest(unittest.TestCase):
         result = src.lookup(LookupContext(TARGET))
         self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
         self.assertIn("EXAMPLE-NET", result.observations[0].details)
-        self.assertIn("шлях: Запоріжжя", result.summary)
+        self.assertIn("власник вузла: Запоріжжя", result.summary)
+        self.assertEqual(result.observations[0].source, "traceroute_net")
         # private and documentation addresses are never looked up
         self.assertEqual(http.calls, [
             "https://rest.db.ripe.net/search.json?query-string=91.195.90.62&source=RIPE"])

@@ -8,8 +8,12 @@ from typing import Dict, Optional, Set
 
 from ip_geo_locator.config import ConfigError
 
-#: Multiplier for a candidate outside the declared territory of the ASN.
-OUTSIDE_FACTOR = 0.05
+#: Multiplier for a candidate outside the territory: the operator does not work there
+#: (territory file) or it is physically too far (traceroute), so it is ruled out.
+OUTSIDE_FACTOR = 0.0
+#: When no source names an allowed oblast, up to this many allowed oblasts are shown
+#: as equal candidates instead of "other".
+MAX_SPREAD = 5
 
 
 class Territory:

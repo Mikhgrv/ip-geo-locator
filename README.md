@@ -206,10 +206,17 @@ them. When only the databases say "Kyiv" and the registry names no place, the no
 (geofeed, whois, organisation address, PTR) from what the network *shows* (the
 traceroute path). Each votes with its own weight; when they disagree, both places stay
 in the table and the note says who claims what, e.g. «джерела розходяться: Запорізька
-88% — whois, traceroute; м. Київ 10% — geofeed, ip-api». A geofeed that says Kyiv while
+88% — whois, traceroute; м. Київ 10% — geofeed, ip-api»; a place named by the registry is
+listed even when it gets little weight. A geofeed that says Kyiv while
 whois or the path point elsewhere is trusted less (×0.6): it is often the operator's
 default. Without the observed path no answer goes above 95%. The city level follows
 the oblast level, so «Київ 95%» next to «Запорізька 70%» cannot happen any more.
+
+**Your own knowledge: operator territory.** If you know where an operator really works
+(coverage map, licence register) while its registry data says Kyiv, list it in a CSV and
+set `[territory] file` (e.g. in `config.local.ini`). Lines are `asn;oblast_codes`, e.g.
+`43633;UA-23,UA-12`. Oblasts outside the list are ruled out for that ASN, whatever the
+sources say, and the note says so.
 
 **Optional IP2Location LITE.** A free offline database can be added as one more source:
 register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
@@ -226,8 +233,8 @@ router's time bounds the distance (about 100 km per ms, `km_per_ms`), so oblasts
 from the vantage point (`[traceroute] vantage`, Kyiv) are nearly ruled out. An exchange
 point (`ix.net.ua`, `dtel-ix`) only marks where the traffic was handed over in Kyiv: it is
 not the target's place. The routers after it belong to the target's side: their names
-(`*.zp.ua`) or the RIPE address of the network that owns them give the *observed* vote
-(0.75 / 0.55). It adds a few seconds per address, at most `[traceroute] timeout_seconds`
+(`*.zp.ua`) give the *observed* vote (0.75 / 0.55); the RIPE address of the network that
+owns them is only a weak *declared* vote (×0.4), as it is an office, often in Kyiv. It adds a few seconds per address, at most `[traceroute] timeout_seconds`
 (30). To switch it off: `[services] traceroute = ні` in `config.local.ini`.
 
 ### Output columns and example
@@ -489,10 +496,17 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 (geofeed, whois, адреса організації, PTR), і те, що *показує сама мережа* (шлях
 traceroute). Кожне джерело голосує зі своєю вагою. Коли вони розходяться, у таблиці
 лишаються обидва місця, а примітка пояснює, хто що каже, наприклад: «джерела
-розходяться: Запорізька 88% — whois, traceroute; м. Київ 10% — geofeed, ip-api».
+розходяться: Запорізька 88% — whois, traceroute; м. Київ 10% — geofeed, ip-api». Місце,
+яке назвав реєстр, показується, навіть коли модель дає йому малу вагу.
 Geofeed з «Київ», коли whois чи шлях вказують інше, отримує меншу вагу (×0,6), бо це часто
 просто значення за замовчуванням. Без підтвердження шляхом жодна відповідь не перевищує
 95%. Місто тепер узгоджене з областю: «Київ 95%» поруч із «Запорізька 70%» більше не буде.
+
+**Ваше власне знання: територія оператора.** Якщо ви знаєте, де оператор насправді працює
+(карта покриття, реєстр ліцензій), а реєстр каже «Київ», запишіть це в CSV і вкажіть
+`[territory] file` (наприклад, у `config.local.ini`). Рядки мають вигляд `asn;коди_областей`,
+наприклад `43633;UA-23,UA-12`. Області поза списком для цього ASN виключаються, хоч би що
+казали джерела, і примітка про це повідомляє.
 
 **Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
 джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`
@@ -509,7 +523,8 @@ includes IP2Location LITE data available from https://lite.ip2location.com».
 від точки виміру (`[traceroute] vantage`, Київ) області майже виключаються. Точка обміну
 (`ix.net.ua`, `dtel-ix`) лише показує, де трафік передали в Києві, а не де ціль. Вузли
 після неї належать стороні цілі: їхні назви (`*.zp.ua`) або адреса з RIPE мережі, якій
-вони належать, дають *спостережений* голос (0,75 / 0,55). Додає кілька секунд на адресу,
+вони належать, дають голос. Назва вузла — це *спостережене* свідчення (0,75 / 0,55), а адреса
+власника мережі — лише слабке *заявлене* (×0,4), бо це офіс, часто київський. Додає кілька секунд на адресу,
 щонайбільше `[traceroute] timeout_seconds` (30). Вимкнути: `[services] traceroute = ні` у
 `config.local.ini`.
 
