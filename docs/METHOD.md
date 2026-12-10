@@ -79,9 +79,9 @@ Applied in this order before combining:
 
 7. **Kyiv as a fallback of the databases.** Geolocation databases often put regional
    Ukrainian networks into Kyiv (the ISP's registration, an upstream in Kyiv, or the
-   capital as a default). When whois, geofeed or PTR names an oblast outside Kyiv city
-   and Kyiv oblast, the databases' votes for the oblast `UA-30` are multiplied by 0.15
-   and their votes for the city Kyiv are ignored. Votes of the databases for other
+   capital as a default). When whois, geofeed, PTR or the traceroute path name an oblast
+   outside Kyiv city and Kyiv oblast, the databases' votes for `UA-30` and for the city
+   Kyiv are multiplied by 0.15. Votes of the databases for other
    cities are not touched.
 
 No observation at all → the level is "невідомо" without percentages.
@@ -94,16 +94,32 @@ specific route/route6 `descr`/`remarks` ×0.8; the organisation object (`address
 `org-name`) ×0.6; the aut-num (`descr`, `remarks`, `as-name`) ×0.5. Organisation and
 aut-num texts often show the ISP's head office, hence the lower trust.
 
-## 3b. Traceroute (optional)
+## 3b. Traceroute: observed evidence
 
 `excess = min RTT to target − baseline`, where the baseline is the smallest RTT of any
-hop (the own access latency) or `[traceroute] baseline_ms`. The bound
-`max_km = excess · km_per_ms + 100 km` (light in fibre ≈ 100 km per ms of round trip;
-real paths are longer, so the bound is loose but safe). Oblasts whose centre minus
-their reach (110 km, Kyiv oblast 150 km, Kyiv 20 km) is farther than `max_km` from the
-vantage point get the same ×0.05 factor as the operator territory; with a territory
-file both sets are intersected. A named router within 2 ms of the target votes with
-`traceroute_oblast`/`traceroute_city` (0.50/0.30).
+router (not hop 1: home routers and Wi-Fi often answer slower than routers farther
+away) or `[traceroute] baseline_ms`. `max_km = excess · km_per_ms + 100 km`; oblasts
+whose centre minus their reach (110 km, Kyiv oblast 150 km, Kyiv 20 km) lie farther from
+the vantage point get the territory factor ×0.05 (intersected with the territory file).
+An exchange point (`ix.net.ua`, `dtel-ix`, `ua-ix`) marks the hand-over in Kyiv and is
+never a vote; routers before it are our own side and never vote. Of the routers after
+it (or, without one, within 2 ms of the target) the nearest to the target votes with
+`traceroute_oblast`/`traceroute_city` (0.75/0.55): by its name, or by the RIPE inetnum /
+organisation address of its network (at most two RIPE DB searches per address).
+
+## 3c. No source decides alone
+
+* Declared (geofeed, whois, PTR) and observed (traceroute) evidence vote separately.
+* Any declared or observed place outside the Kyiv agglomeration makes the databases'
+  "Kyiv" a likely fallback (×0.15, item 7).
+* A geofeed saying Kyiv while whois or the path name another oblast gets ×0.6.
+* The best candidate is capped at 95% (99% when the observed path agrees); the rest
+  goes to "other".
+* The city level is nested in the oblast level:
+  `P(city) = P(oblast) · P_city(city) / (Σ P_city(named cities of the oblast) +
+  P_city(other) · P(oblast))`; Kyiv city is its own oblast. So a city never gets more
+  than its oblast.
+* When the two leading oblasts both have ≥ 5%, the note lists which sources back each.
 
 ## 4. Consistency
 

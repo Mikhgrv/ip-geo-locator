@@ -41,7 +41,9 @@ class ReportTest(unittest.TestCase):
             Observation("freeipapi", "UA-30", "kyiv", 0.6, 0.4)]
         result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
         row = row_for(result, 3, gazetteer())
-        self.assertIn("можливо Українка", row["Місто"])
+        # registry says Ukrainka, the databases say Kyiv: one is shown, the other as hint
+        self.assertIn("Українка", row["Місто"])
+        self.assertIn("можливо", row["Місто"])
         self.assertIn("Українка", row["Варіанти міста"])
 
     def test_csv_bom_and_delimiter(self) -> None:

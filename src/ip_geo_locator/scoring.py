@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, WHOIS as WHOIS_SRC, Candidate, LevelEstimate,
-    Observation,
+    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, TRACEROUTE, WHOIS as WHOIS_SRC, Candidate,
+    LevelEstimate, Observation,
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.territory import OUTSIDE_FACTOR
@@ -38,6 +38,19 @@ SUBURB_OBLAST_FACTOR = 0.2
 #: their votes for the city Kyiv are ignored.
 KYIV_FALLBACK_FACTOR = 0.15
 REGISTRY_SOURCES = (GEOFEED_SRC, WHOIS_SRC, PTR)
+#: What the operator *declares* (registry data) and what the network *shows*
+#: (the traceroute path).
+DECLARED_SOURCES = REGISTRY_SOURCES
+OBSERVED_SOURCES = (TRACEROUTE,)
+#: Sources that can tell that a database "Kyiv" is only a fallback.
+REGIONAL_SOURCES = DECLARED_SOURCES + OBSERVED_SOURCES
+#: Geofeed trust when it says Kyiv but whois or the observed path name another oblast:
+#: a geofeed with "Kyiv" for every prefix is often just the operator's default.
+GEOFEED_CONFLICT_FACTOR = 0.6
+#: No single source is decisive: without an observed path that agrees, the best
+#: candidate is capped here and the rest goes to "other".
+CAP_DECLARED_ONLY = 0.95
+CAP_WITH_OBSERVED = 0.99
 
 
 @dataclass
@@ -69,6 +82,18 @@ def radius_factor(radius_km: Optional[int]) -> Optional[float]:
     return None
 
 
+def geofeed_conflict(observations: List[Observation]) -> Optional[Tuple[str, str]]:
+    """``(geofeed oblast, other oblast)`` when the geofeed says Kyiv and whois or the
+    traceroute path name another oblast."""
+    kyiv = (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
+    feed = next((o.oblast_code for o in observations
+                 if o.source == GEOFEED_SRC and o.oblast_code in kyiv), None)
+    other = next((o.oblast_code for o in observations
+                  if o.source in (WHOIS_SRC, TRACEROUTE) and o.oblast_code
+                  and o.oblast_code not in kyiv), None)
+    return (feed, other) if feed and other else None
+
+
 def effective_votes(observations: List[Observation], params: ModelParams,
                     mobile: bool) -> Tuple[List[Vote], List[Vote], List[Dict[str, Any]]]:
     """Apply every correction to the base reliabilities.
@@ -80,12 +105,14 @@ def effective_votes(observations: List[Observation], params: ModelParams,
     m = len(geo_sources)
     geo_exponent = 1.0 / math.sqrt(m) if m > 1 else 1.0
 
-    # The provider's own geofeed decides: when it names a place, whois/PTR texts
-    # (often just the office address) do not overrule it.
-    geofeed = [o for o in observations if o.source == GEOFEED_SRC and o.oblast_code]
-    regional_obs = geofeed or [o for o in observations if o.source in REGISTRY_SOURCES]
-    regional = any(o.oblast_code and o.oblast_code not in (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
-                   for o in regional_obs)
+    # No source decides alone: any declared or observed place outside the Kyiv
+    # agglomeration makes the databases' "Kyiv" look like their usual fallback.
+    regional = any(o.source in REGIONAL_SOURCES and o.oblast_code
+                   and o.oblast_code not in (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
+                   for o in observations)
+    # A geofeed that says Kyiv while the registry address is elsewhere may be the
+    # operator's lazy default: trust it less, and let the report show the conflict.
+    conflict = geofeed_conflict(observations)
     oblast_votes: List[Vote] = []
     city_votes: List[Vote] = []
     debug: List[Dict[str, Any]] = []
@@ -98,7 +125,10 @@ def effective_votes(observations: List[Observation], params: ModelParams,
             if obs.oblast_code == KYIV_CITY_CODE:
                 r_obl *= KYIV_FALLBACK_FACTOR
             if obs.city_key == KYIV_CITY_KEY:
-                r_city = 0.0
+                r_city *= KYIV_FALLBACK_FACTOR
+        if conflict and obs.source == GEOFEED_SRC:
+            r_obl *= GEOFEED_CONFLICT_FACTOR
+            r_city *= GEOFEED_CONFLICT_FACTOR
         if mobile and obs.source in MOBILE_AFFECTED:
             r_obl *= MOBILE_OBLAST_FACTOR
             r_city *= MOBILE_CITY_FACTOR
@@ -122,6 +152,7 @@ def effective_votes(observations: List[Observation], params: ModelParams,
             "exponent": round(exponent, 6),
             "city_dropped_by_radius": factor is None and obs.city_key is not None,
             "kyiv_fallback": kyiv_fallback,
+            "geofeed_conflict": conflict and obs.source == GEOFEED_SRC,
         })
     return oblast_votes, city_votes, debug
 
@@ -180,6 +211,53 @@ def combine(votes: List[Vote], k: int, penalty: Optional[Dict[str, float]] = Non
     return probs, other / total, {"k": k, "n": n, "raw_other": other, "raw": likelihood}
 
 
+def cap_best(probs: Dict[str, float], other: float, votes: List[Vote]
+             ) -> Tuple[Dict[str, float], float]:
+    """Keep the best candidate below the cap; the excess goes to "other"."""
+    if not probs:
+        return probs, other
+    best = max(probs, key=probs.get)  # type: ignore[arg-type]
+    observed = any(v.source in OBSERVED_SOURCES and v.value == best for v in votes)
+    cap = CAP_WITH_OBSERVED if observed else CAP_DECLARED_ONLY
+    if probs[best] <= cap:
+        return probs, other
+    excess = probs[best] - cap
+    probs = dict(probs)
+    probs[best] = cap
+    return probs, other + excess
+
+
+def nest_cities(city: Dict[str, float], city_other: float, oblast: LevelEstimate,
+                gazetteer: Gazetteer) -> Tuple[Dict[str, float], float]:
+    """Make the city level agree with the oblast level.
+
+    With ~460 possible cities every city vote is very sharp, so on its own the city
+    level can say "Kyiv 95%" while the oblast level says "Zaporizhzhia oblast 70%".
+    The city distribution is therefore used only *within* each oblast:
+    ``P(city) = P(its oblast) · P(city | oblast)``, where ``P(city | oblast)`` comes
+    from the city votes; the city level's "other" (cities nobody named) is spread over
+    the oblasts like the oblast level. Cities of unknown oblast share its "other".
+    """
+    obl = {c.key: c.probability for c in oblast.candidates}
+    obl_other = oblast.other
+    groups: Dict[Optional[str], List[str]] = {}
+    for key in city:
+        code = gazetteer.city_oblast(key)
+        groups.setdefault(code if code in obl else None, []).append(key)
+    result: Dict[str, float] = {}
+    for code, keys in groups.items():
+        mass = obl[code] if code is not None else obl_other
+        # the cities nobody named lie in each oblast as often as the oblast level says
+        unnamed = city_other * mass
+        if code == KYIV_CITY_CODE:
+            unnamed = 0.0  # the city of Kyiv is the whole "oblast"
+        total = sum(city[k] for k in keys) + unnamed
+        for key in keys:
+            result[key] = mass * city[key] / total if total > 0 else 0.0
+    other = max(0.0, 1.0 - sum(result.values()))
+    return result, other
+
+
 def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelParams,
           mobile: bool = False, allowed_oblasts: Optional[Set[str]] = None
           ) -> Tuple[LevelEstimate, LevelEstimate, List[Dict[str, Any]]]:
@@ -210,6 +288,7 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
 
     probs, other, dbg = combine(oblast_votes, OBLAST_COUNT, penalty, other_penalty,
                                 oblast_affinity)
+    probs, other = cap_best(probs, other, oblast_votes)
     oblast = LevelEstimate(observed=bool(oblast_votes), other=other, debug=dbg)
     oblast.candidates = sorted(
         (Candidate(c, gazetteer.region_name(c), p, c) for c, p in probs.items()),
@@ -225,6 +304,9 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
                 city_penalty[vote.value] = OUTSIDE_FACTOR
     probs, other, dbg = combine(city_votes, params.city_count, city_penalty,
                                 affinity=city_affinity)
+    probs, other = cap_best(probs, other, city_votes)
+    if oblast.observed:
+        probs, other = nest_cities(probs, other, oblast, gazetteer)
     labels = {o.city_key: o.city_label for o in observations if o.city_key and o.city_label}
     city = LevelEstimate(observed=bool(city_votes), other=other, debug=dbg)
     city.candidates = sorted(

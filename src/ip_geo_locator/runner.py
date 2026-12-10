@@ -19,7 +19,9 @@ from ip_geo_locator.models import (
     SourceResult,
 )
 from ip_geo_locator.places import Gazetteer
-from ip_geo_locator.scoring import KYIV_CITY_CODE, REGISTRY_SOURCES, ModelParams, score
+from ip_geo_locator.scoring import (
+    KYIV_CITY_CODE, KYIV_OBLAST_CODE, REGISTRY_SOURCES, ModelParams, score,
+)
 from ip_geo_locator.sources import LookupContext, Source, build_sources
 from ip_geo_locator.sources.territory import Territory
 
@@ -87,6 +89,9 @@ class Processor:
         result.oblast, result.city, result.effective = score(
             result.observations, self.gazetteer, self.params, mobile=mobile,
             allowed_oblasts=allowed)
+        disagreement = disagreement_note(result, self.gazetteer)
+        if disagreement:
+            result.notes.append(disagreement)
         if not result.observations:
             result.notes.append("жодне джерело не вказало область чи місто")
         best_obl, best_city = result.oblast.best, result.city.best
@@ -125,6 +130,33 @@ class Processor:
             result.network_type = NETWORK_FIXED
         else:
             result.network_type = NETWORK_UNKNOWN
+
+
+#: Both of the two leading oblasts must have at least this probability for a note.
+DISAGREEMENT_MIN = 0.05
+
+
+def disagreement_note(result: IpResult, gazetteer: Gazetteer) -> Optional[str]:
+    """"джерела розходяться: <oblast> — <sources>; <oblast> — <sources>" or None."""
+    top = [c for c in result.oblast.candidates[:2] if c.probability >= DISAGREEMENT_MIN]
+    if len(top) < 2:
+        return None
+
+    def group(code: Optional[str]) -> Optional[str]:
+        return KYIV_CITY_CODE if code == KYIV_OBLAST_CODE else code
+
+    parts = []
+    for cand in top:
+        names = []
+        for obs in result.observations:
+            label = SOURCE_LABELS.get(obs.source, obs.source)
+            if group(obs.oblast_code) == group(cand.key) and label not in names:
+                names.append(label)
+        if not names:
+            return None
+        parts.append(f"{gazetteer.region_name(cand.key)} "
+                     f"{round(cand.probability * 100)}% — {', '.join(names)}")
+    return "джерела розходяться: " + "; ".join(parts)
 
 
 def combine_constraints(territory: Optional[Set[str]], sources: List[SourceResult]

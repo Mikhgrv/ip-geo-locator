@@ -6,8 +6,10 @@ Two kinds of evidence come out of a trace:
   round-trip time, so ``(target RTT - own access latency) * km_per_ms`` is an
   upper bound on the distance from the vantage point. Oblasts that lie farther
   away are penalised like an operator territory constraint;
-* **hop names** — routers close to the target (a few ms before it) often carry a
-  city or a regional ``.ua`` domain in their names (``*.zp.ua``, ``*.kiev.ua``).
+* **the path** — the routers on the target's side (after an exchange point such as
+  ``ix.net.ua``, or a few ms before the target) show where the network really is:
+  their names (``*.zp.ua``) or, failing that, the RIPE address of the network that
+  owns them. This is *observed* evidence, unlike the *declared* geofeed/whois.
 
 Off by default: it needs the system ``traceroute`` / ``tracert`` and takes seconds
 per address.
@@ -15,6 +17,7 @@ per address.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import re
@@ -23,10 +26,15 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from ip_geo_locator.http import HttpError
 from ip_geo_locator.models import TRACEROUTE, SourceResult
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.base import LookupContext, Source
+from ip_geo_locator.sources.ripestat import _range_size, search_objects, search_url
 from ip_geo_locator.sources.whois_text import text_vote
+
+#: How many routers on the target's side are looked up in the RIPE DB.
+MAX_OWNER_LOOKUPS = 2
 
 #: Oblast centres (lat, lon). Used only for the distance bound.
 OBLAST_CENTRES: Dict[str, Tuple[float, float]] = {
@@ -59,7 +67,8 @@ DOMAIN_CITIES: Dict[str, str] = {
     "volyn": "lutsk", "zt": "zhytomyr", "km": "khmelnytskyi", "crimea": "simferopol",
     "sebastopol": "sevastopol",
 }
-#: Internet exchange points in Kyiv that show up in router names.
+#: Internet exchange points in Kyiv that show up in router names. They mark the
+#: hand-over to the target's network, not the target's place.
 KYIV_IX_MARKERS = ("ix.net.ua", "dtel-ix", "ua-ix", "giganet")
 
 _HOP_RE = re.compile(r"^\s*(\d+)\??:?\s+(.*)$")
@@ -125,11 +134,21 @@ def oblasts_within(vantage: Tuple[float, float], max_km: float) -> Set[str]:
             <= max_km}
 
 
+def is_exchange(host: str) -> bool:
+    """True for a router at an internet exchange point (traffic is handed over there)."""
+    name = host.lower()
+    return any(marker in name for marker in KYIV_IX_MARKERS)
+
+
 def hop_place(gazetteer: Gazetteer, host: str) -> Optional[str]:
-    """City key named by a router host name, if any."""
+    """City key named by a router host name, if any.
+
+    Exchange points are not places of the target: an ``ix.net.ua`` router only shows
+    where the traffic was handed to the target's network, so it names nothing.
+    """
     name = host.lower().rstrip(".")
-    if any(marker in name for marker in KYIV_IX_MARKERS):
-        return "kyiv"
+    if is_exchange(name):
+        return None
     labels = name.split(".")
     if len(labels) >= 2 and labels[-1] == "ua" and labels[-2] in DOMAIN_CITIES:
         return DOMAIN_CITIES[labels[-2]]
@@ -137,10 +156,17 @@ def hop_place(gazetteer: Gazetteer, host: str) -> Optional[str]:
     return vote["city"] if vote and vote["city"] else None
 
 
+def _public(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
 def find_command(max_hops: int) -> Optional[List[str]]:
     """The traceroute command of this system (without the address), or None."""
     if os.name == "nt":
-        return ["tracert", "-h", str(max_hops), "-w", "1000"] if shutil.which("tracert") \
+        return ["tracert", "-h", str(max_hops), "-w", "500"] if shutil.which("tracert") \
             else None
     if shutil.which("traceroute"):
         return ["traceroute", "-q", "3", "-w", "1", "-m", str(max_hops)]
@@ -175,6 +201,34 @@ class TracerouteSource(Source):
         self.command = command if command is not None \
             else find_command(self.settings.traceroute_max_hops)
         self.vantage = self._vantage()
+        self._owners: Dict[str, Optional[Dict[str, Optional[str]]]] = {}
+
+    def owner_place(self, ip: str) -> Optional[Dict[str, Optional[str]]]:
+        """Place named by the RIPE inetnum / organisation of the network owning ``ip``."""
+        if ip in self._owners:
+            return self._owners[ip]
+        vote = None
+        try:
+            found = search_objects(self.http.get_json(search_url(ip)))
+        except HttpError:
+            found = {}
+        inetnums = sorted(found.get("inetnum", []) + found.get("inet6num", []),
+                          key=lambda a: _range_size(a) or 1 << 130)
+        if inetnums:
+            inetnum = inetnums[0]
+            handle = (inetnum.get("org") or [""])[0].upper()
+            orgs = [o for o in found.get("organisation", [])
+                    if (o.get("organisation") or [""])[0].upper() == handle]
+            tiers = [[inetnum, ("netname", "descr", "address", "city")],
+                     [orgs[0] if orgs else {}, ("address", "org-name")]]
+            for attrs, fields in tiers:
+                texts = [" ".join(attrs.get(f, [])) for f in fields]
+                vote = text_vote(self.gazetteer, [t for t in texts if t])
+                if vote:
+                    vote = dict(vote, netname=(inetnum.get("netname") or [""])[0])
+                    break
+        self._owners[ip] = vote
+        return vote
 
     def _vantage(self) -> Optional[Tuple[float, float]]:
         raw = (self.settings.traceroute_vantage or "").strip()
@@ -224,14 +278,31 @@ class TracerouteSource(Source):
             parts.append("ціль не відповіла")
             near = others[-2:]
 
+        # Routers up to the exchange point belong to our own side of the path.
+        exchange = max((h.number for h in hops if h.host and is_exchange(h.host)), default=0)
+        if exchange:
+            result.info["exchange_hop"] = exchange
+            parts.append("обмін у Києві")
+        if exchange:
+            # everything after the exchange point is on the target's side
+            end = target.number if target is not None else max(h.number for h in hops) + 1
+            near = [h for h in others if exchange < h.number < end]
+        lookups = 0
         for hop in sorted(near, key=lambda h: -h.number):
             city = hop_place(self.gazetteer, hop.host) if hop.host else None
-            if city:
-                label = self.gazetteer.city_name(city)
+            oblast = self.gazetteer.city_oblast(city) if city else None
+            details = f"вузол {hop.number}: {hop.host}"
+            if not city and hop.ip and _public(hop.ip) and lookups < MAX_OWNER_LOOKUPS:
+                lookups += 1
+                owner = self.owner_place(hop.ip)
+                if owner:
+                    city, oblast = owner["city"], owner["oblast"]
+                    details = f"вузол {hop.number}: {hop.ip}, мережа {owner['netname']}"
+            if city or oblast:
+                label = self.gazetteer.city_name(city) if city else None
                 result.observations.append(self.observation(
-                    self.gazetteer.city_oblast(city), city,
-                    details=f"вузол {hop.number}: {hop.host}", city_label=label))
-                result.info["hop"] = hop.host
-                parts.append(f"вузол {label}")
+                    oblast, city, details=details, city_label=label))
+                result.info["hop"] = details
+                parts.append(f"шлях: {label or self.gazetteer.region_name(oblast)}")
                 break
         result.summary = ", ".join(parts) or "—"

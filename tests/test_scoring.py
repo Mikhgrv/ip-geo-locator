@@ -86,12 +86,14 @@ class CorrectionsTest(unittest.TestCase):
         self.assertAlmostEqual(total(limited), 1.0, places=9)
 
     def test_mobile_correction(self) -> None:
-        observations = [obs("ip_api", "UA-30", "kyiv", r_obl=0.65, r_city=0.45)]
+        observations = [obs("ip_api", "UA-74", "nizhyn", r_obl=0.65, r_city=0.45)]
         fixed_o, fixed_c, _ = score(observations, gazetteer(), NO_CORRECTION)
         mob_o, mob_c, _ = score(observations, gazetteer(), NO_CORRECTION, mobile=True)
         self.assertAlmostEqual(mob_o.best.probability, 0.65 * 0.6, places=9)
-        self.assertAlmostEqual(mob_c.best.probability, 0.45 * 0.3, places=9)
-        self.assertLess(mob_c.best.probability, fixed_c.best.probability)
+        self.assertLess(mob_c.best.probability, 0.45 * 0.3 * 1.2)
+        self.assertLess(mob_c.best.probability, fixed_c.best.probability / 2)
+        # the city never exceeds its oblast
+        self.assertLessEqual(mob_c.best.probability, mob_o.best.probability)
 
     def test_mobile_does_not_touch_whois(self) -> None:
         observations = [obs("whois", "UA-74", r_obl=0.85)]
@@ -101,12 +103,13 @@ class CorrectionsTest(unittest.TestCase):
     def test_correlated_geoservices(self) -> None:
         geo = [obs("maxmind", "UA-74", r_obl=0.7), obs("ip_api", "UA-74", r_obl=0.7),
                obs("freeipapi", "UA-74", r_obl=0.7)]
-        indep = [obs("whois", "UA-74", r_obl=0.7), obs("ptr", "UA-74", r_obl=0.7),
-                 obs("geofeed", "UA-74", r_obl=0.7)]
+        # registry data and the observed path are independent of each other
+        indep = [obs("whois", "UA-74", r_obl=0.7), obs("traceroute", "UA-74", r_obl=0.7)]
         geo_o, _, _ = score(geo, gazetteer(), NO_CORRECTION)
         ind_o, _, _ = score(indep, gazetteer(), NO_CORRECTION)
         self.assertLess(geo_o.best.probability, ind_o.best.probability)
         self.assertLess(geo_o.best.probability, 0.99)
+
 
     def test_radius(self) -> None:
         near = score([obs("maxmind", "UA-74", "nizhyn", r_city=0.5, radius=20)],
@@ -115,8 +118,8 @@ class CorrectionsTest(unittest.TestCase):
                     gazetteer(), NO_CORRECTION)[1]
         far = score([obs("maxmind", "UA-74", "nizhyn", r_city=0.5, radius=1000)],
                     gazetteer(), NO_CORRECTION)[1]
-        self.assertAlmostEqual(near.best.probability, 0.5, places=9)
-        self.assertAlmostEqual(mid.best.probability, 0.5 * 0.85, places=9)
+        self.assertGreater(near.best.probability, mid.best.probability)
+        self.assertLess(near.best.probability, 0.8)  # below the oblast (0.8)
         self.assertIsNone(far.best)
 
 
@@ -145,11 +148,21 @@ class AgglomerationTest(unittest.TestCase):
 
     def test_suburb_not_crushed_by_kyiv_votes(self) -> None:
         suburb = obs("whois", "UA-32", "ukrainka", 0.85 * 0.6, 0.7 * 0.6)
-        _, city, _ = score([suburb] + self.GEO, gazetteer(), ModelParams())
+        oblast, city, _ = score([suburb] + self.GEO, gazetteer(), ModelParams())
         probs = {c.key: c.probability for c in city.candidates}
+        # registry and databases disagree: both stay clearly visible
         self.assertGreater(probs["ukrainka"], 0.2)
-        self.assertGreater(probs["kyiv"], probs["ukrainka"])
+        self.assertGreater(probs["kyiv"], 0.2)
         self.assertAlmostEqual(total(city), 1.0, places=9)
+        obl = {c.key: c.probability for c in oblast.candidates}
+        self.assertAlmostEqual(probs["kyiv"], obl["UA-30"], places=9)
+
+    def test_city_level_follows_oblast_level(self) -> None:
+        votes = [obs("whois", "UA-23", "zaporizhzhia", 0.5, 0.4)] + self.GEO
+        oblast, city, _ = score(votes, gazetteer(), ModelParams())
+        for cand in city.candidates:
+            obl = next(o.probability for o in oblast.candidates if o.key == cand.oblast_code)
+            self.assertLessEqual(cand.probability, obl + 1e-9)
 
     def test_regional_whois_beats_kyiv_fallback(self) -> None:
         # Org address says Zaporizhzhia, three databases say Kyiv (their usual fallback)
@@ -160,15 +173,36 @@ class AgglomerationTest(unittest.TestCase):
         self.assertTrue(any(row["kyiv_fallback"] for row in debug))
         self.assertAlmostEqual(total(oblast), 1.0, places=9)
 
-    def test_geofeed_kyiv_is_never_discounted(self) -> None:
-        # The provider's own geofeed says Kyiv; the org address in Zaporizhzhia is just
-        # the office. Kyiv must win and the databases must not be treated as fallback.
-        feed = obs("geofeed", "UA-30", "kyiv", 0.9, 0.85)
+    def test_no_source_decides_alone(self) -> None:
+        # Geofeed says Kyiv, the org address says Zaporizhzhia: neither wins outright,
+        # both stay visible, and the databases' Kyiv counts as their fallback.
+        feed = obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)
         office = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
-        oblast, city, debug = score([feed, office] + self.GEO, gazetteer(), ModelParams())
-        self.assertEqual(oblast.best.key, "UA-30")
-        self.assertEqual(city.best.key, "kyiv")
-        self.assertFalse(any(row["kyiv_fallback"] for row in debug))
+        oblast, _, debug = score([feed, office] + self.GEO, gazetteer(), ModelParams())
+        probs = {c.key: c.probability for c in oblast.candidates}
+        self.assertGreater(probs["UA-30"], 0.1)
+        self.assertGreater(probs["UA-23"], 0.1)
+        self.assertTrue(any(row["geofeed_conflict"] for row in debug))
+        self.assertTrue(any(row["kyiv_fallback"] for row in debug))
+
+    def test_observed_path_breaks_the_tie(self) -> None:
+        feed = obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)
+        office = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
+        path = obs("traceroute", "UA-23", "zaporizhzhia", 0.75, 0.55)
+        oblast, city, _ = score([feed, office, path] + self.GEO, gazetteer(), ModelParams())
+        self.assertEqual(oblast.best.key, "UA-23")
+        self.assertEqual(city.best.key, "zaporizhzhia")
+        probs = {c.key: c.probability for c in oblast.candidates}
+        self.assertGreater(probs["UA-30"], 0.02)  # Kyiv stays a visible alternative
+
+    def test_declared_only_never_reaches_100(self) -> None:
+        votes = [obs("geofeed", "UA-71", "uman", 0.95, 0.9),
+                 obs("whois", "UA-71", "uman", 0.85, 0.7)] + [
+            obs(name, "UA-71", "uman", 0.7, 0.5) for name in ("maxmind", "ip_api")]
+        oblast, city, _ = score(votes, gazetteer(), ModelParams())
+        self.assertLessEqual(oblast.best.probability, 0.95 + 1e-9)
+        self.assertLessEqual(city.best.probability, 0.95 + 1e-9)
+        self.assertAlmostEqual(total(city), 1.0, places=9)
 
     def test_no_fallback_discount_for_other_cities(self) -> None:
         regional = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)

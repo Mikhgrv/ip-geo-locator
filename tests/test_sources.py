@@ -328,3 +328,27 @@ class KyivDefaultTest(unittest.TestCase):
         self.assertEqual(result.oblast.best.key, "UA-23")
         self.assertNotIn("Київ лише за геобазами", " / ".join(result.notes))
 
+
+class GlobalNetLikeTest(unittest.TestCase):
+    """Geofeed says Kyiv, the org address and the observed path say Zaporizhzhia."""
+
+    def test_sources_disagree_and_the_path_decides(self) -> None:
+        from tests.test_traceroute import HOP_OWNER, OWNED, TARGET
+        from ip_geo_locator.sources.traceroute import TracerouteSource
+        search = fixture_json("ripe_db_search.json")
+        rules = [("query-string=91.195.90.62", HOP_OWNER),
+                 ("geofeed.example.org", b"91.0.0.0/24,UA,UA-30,Kyiv,02000\n")] \
+            + kyiv_geo_rules(search)
+        settings = make_settings(maxmind_license_key="")
+        http = FakeHttp(rules)
+        sources = [s for s in build_sources(settings, http, gazetteer()) if s.name != "ptr"]
+        sources.append(TracerouteSource(
+            settings, http, gazetteer(), command=["traceroute"],
+            runner=lambda c, t: OWNED.replace(TARGET, "91.0.0.17")))
+        result = Processor(settings, gazetteer(), sources, Territory()).process(entry())
+        probs = {c.key: round(c.probability, 2) for c in result.oblast.candidates}
+        self.assertEqual(result.oblast.best.key, "UA-23", probs)
+        self.assertGreater(probs["UA-30"], 0.0)
+        self.assertEqual(result.city.best.key, "zaporizhzhia")
+        self.assertIn("джерела розходяться", " / ".join(result.notes))
+

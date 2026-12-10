@@ -17,7 +17,7 @@ SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION
 RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION,
                        TRACEROUTE)
 #: Services that stay off unless config.ini switches them on.
-OFF_BY_DEFAULT = (TRACEROUTE,)
+OFF_BY_DEFAULT: Tuple[str, ...] = ()
 OUTPUT_FORMATS = ("csv", "txt", "json")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
@@ -29,7 +29,7 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "ip_api_oblast": 0.65, "ip_api_city": 0.45,
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
     "ip2location_oblast": 0.55, "ip2location_city": 0.40,
-    "traceroute_oblast": 0.50, "traceroute_city": 0.30,
+    "traceroute_oblast": 0.75, "traceroute_city": 0.55,
 }
 
 TRUE_WORDS = {"так", "yes", "true", "1", "on", "y", "т", "да"}
@@ -54,7 +54,7 @@ class Settings:
     ip2location_file: Optional[Path] = None
     traceroute_vantage: str = "Київ"
     traceroute_max_hops: int = 20
-    traceroute_timeout: float = 40.0
+    traceroute_timeout: float = 30.0
     traceroute_km_per_ms: float = 100.0
     traceroute_baseline_ms: float = 0.0
     mobile_asns: Set[int] = field(default_factory=set)
@@ -217,7 +217,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         or "Київ"
     settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,
                                                integer=True))
-    settings.traceroute_timeout = _number(parser, "traceroute", "timeout_seconds", 40, 1, 600)
+    settings.traceroute_timeout = _number(parser, "traceroute", "timeout_seconds", 30, 1, 600)
     settings.traceroute_km_per_ms = _number(parser, "traceroute", "km_per_ms", 100, 10, 200)
     settings.traceroute_baseline_ms = _number(parser, "traceroute", "baseline_ms", 0, 0, 1000)
 

@@ -200,9 +200,16 @@ The inetnum, its `geofeed` and the organisation address are also read straight f
 RIPE Database (one search request per address), because RIPEstat's answer can miss
 them. When only the databases say "Kyiv" and the registry names no place, the note
 «Київ лише за геобазами» warns that this is likely their default. The column
-«Джерела» shows what each registry source found («місто не вказано», «немає посилання»). When the provider's own
-geofeed names a place (even Kyiv), it decides, and the whois address does not discount
-the databases.
+«Джерела» shows what each registry source found («місто не вказано», «немає посилання»).
+
+**No source decides alone.** The program separates what the operator *declares*
+(geofeed, whois, organisation address, PTR) from what the network *shows* (the
+traceroute path). Each votes with its own weight; when they disagree, both places stay
+in the table and the note says who claims what, e.g. «джерела розходяться: Запорізька
+88% — whois, traceroute; м. Київ 10% — geofeed, ip-api». A geofeed that says Kyiv while
+whois or the path point elsewhere is trusted less (×0.6): it is often the operator's
+default. Without the observed path no answer goes above 95%. The city level follows
+the oblast level, so «Київ 95%» next to «Запорізька 70%» cannot happen any more.
 
 **Optional IP2Location LITE.** A free offline database can be added as one more source:
 register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
@@ -212,14 +219,16 @@ file is searched on disk and is not loaded into memory. Do not commit it to git 
 `.gitignore`); IP2Location LITE requires attribution: "This site or product includes
 IP2Location LITE data available from https://lite.ip2location.com".
 
-**Optional traceroute.** With `[services] traceroute = так` (in `config.local.ini` or
-`config.ini`) the program runs the system `traceroute` (Linux, `sudo apt install
-traceroute`) or `tracert` (Windows) for each address. The round-trip time to the target
-minus the own access latency bounds the distance (about 100 km per ms, `km_per_ms`), so
-oblasts farther from the vantage point (`[traceroute] vantage`, Kyiv by default) are
-nearly ruled out; router names next to the target (`*.zp.ua`, `*.kiev.ua`, the Kyiv
-exchange `ix.net.ua`) give a modest vote. It is slow: up to `timeout_seconds` (40) per
-address. Time gives only an upper bound: it separates Kyiv from Lviv, not from Zhytomyr.
+**Traceroute (on by default).** For each address the program runs the system
+`traceroute` (Linux, `sudo apt install traceroute`; without it the source is skipped) or
+`tracert` (Windows). Three things come out of it. The round-trip time over the fastest
+router's time bounds the distance (about 100 km per ms, `km_per_ms`), so oblasts far
+from the vantage point (`[traceroute] vantage`, Kyiv) are nearly ruled out. An exchange
+point (`ix.net.ua`, `dtel-ix`) only marks where the traffic was handed over in Kyiv: it is
+not the target's place. The routers after it belong to the target's side: their names
+(`*.zp.ua`) or the RIPE address of the network that owns them give the *observed* vote
+(0.75 / 0.55). It adds a few seconds per address, at most `[traceroute] timeout_seconds`
+(30). To switch it off: `[services] traceroute = ні` in `config.local.ini`.
 
 ### Output columns and example
 
@@ -474,8 +483,16 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 бо у відповіді RIPEstat їх може не бути. Якщо «Київ» кажуть лише геобази, а реєстр
 місця не називає, примітка «Київ лише за геобазами» попереджає, що це, найімовірніше,
 їхнє значення за замовчуванням. Стовпець «Джерела» показує, що знайшли джерела
-реєстру («місто не вказано», «немає посилання»). Якщо власний geofeed провайдера
-називає місце (навіть Київ), вирішує він, і адреса з whois «Київ» від геобаз не знецінює.
+реєстру («місто не вказано», «немає посилання»).
+
+**Жодне джерело не вирішує саме.** Програма розділяє те, що оператор *заявляє*
+(geofeed, whois, адреса організації, PTR), і те, що *показує сама мережа* (шлях
+traceroute). Кожне джерело голосує зі своєю вагою. Коли вони розходяться, у таблиці
+лишаються обидва місця, а примітка пояснює, хто що каже, наприклад: «джерела
+розходяться: Запорізька 88% — whois, traceroute; м. Київ 10% — geofeed, ip-api».
+Geofeed з «Київ», коли whois чи шлях вказують інше, отримує меншу вагу (×0,6), бо це часто
+просто значення за замовчуванням. Без підтвердження шляхом жодна відповідь не перевищує
+95%. Місто тепер узгоджене з областю: «Київ 95%» поруч із «Запорізька 70%» більше не буде.
 
 **Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
 джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`
@@ -485,15 +502,16 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 git (він у `.gitignore`); IP2Location LITE вимагає атрибуції: «This site or product
 includes IP2Location LITE data available from https://lite.ip2location.com».
 
-**Необов'язково: traceroute.** Якщо в `config.local.ini` (або `config.ini`) задати
-`[services] traceroute = так`, програма для кожної адреси запускає системний
-`traceroute` (Linux, `sudo apt install traceroute`) або `tracert` (Windows). З результату
-береться дві речі. Перша — час «туди й назад» до цілі мінус власна затримка підключення:
-1 мс дає щонайбільше ~100 км (`km_per_ms`), тож області, далі від точки виміру
-(`[traceroute] vantage`, типово Київ), майже виключаються. Друга — назви вузлів поруч із
-ціллю (`*.zp.ua`, `*.kiev.ua`, точка обміну `ix.net.ua` = Київ) як помірний голос.
-Повільно: до `timeout_seconds` (типово 40) на адресу. Час показує лише верхню межу
-відстані, тож відрізнити Київ від Житомира він не допоможе, а Київ від Львова допоможе.
+**Traceroute (увімкнено за замовчуванням).** Для кожної адреси програма запускає
+системний `traceroute` (Linux, `sudo apt install traceroute`; без нього джерело
+пропускається) або `tracert` (Windows). З нього береться три речі. Час «туди й назад»
+понад час найшвидшого вузла обмежує відстань (~100 км на 1 мс, `km_per_ms`), тож далекі
+від точки виміру (`[traceroute] vantage`, Київ) області майже виключаються. Точка обміну
+(`ix.net.ua`, `dtel-ix`) лише показує, де трафік передали в Києві, а не де ціль. Вузли
+після неї належать стороні цілі: їхні назви (`*.zp.ua`) або адреса з RIPE мережі, якій
+вони належать, дають *спостережений* голос (0,75 / 0,55). Додає кілька секунд на адресу,
+щонайбільше `[traceroute] timeout_seconds` (30). Вимкнути: `[services] traceroute = ні` у
+`config.local.ini`.
 
 ### Колонки таблиці й приклад
 
