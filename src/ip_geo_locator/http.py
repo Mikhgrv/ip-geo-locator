@@ -127,7 +127,8 @@ class HttpClient:
 
     def get(self, url: str, auth: Optional[tuple] = None,
             max_bytes: Optional[int] = None,
-            pinned: Optional[Dict[str, str]] = None) -> HttpResponse:
+            pinned: Optional[Dict[str, str]] = None,
+            timeout: Optional[float] = None) -> HttpResponse:
         """GET ``url``; raise :class:`HttpError` on any problem.
 
         ``pinned`` maps host names to IP addresses to connect to without asking DNS.
@@ -141,7 +142,7 @@ class HttpClient:
         try:
             opener = (urllib.request.build_opener(_PinnedHTTPSHandler(pinned)) if pinned
                       else urllib.request.build_opener())
-            with opener.open(request, timeout=self.timeout) as resp:
+            with opener.open(request, timeout=timeout or self.timeout) as resp:
                 limit = max_bytes + 1 if max_bytes else -1
                 body = resp.read(limit)
                 if max_bytes and len(body) > max_bytes:

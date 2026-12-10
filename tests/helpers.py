@@ -41,7 +41,8 @@ class FakeHttp:
 
     def get(self, url: str, auth: Optional[tuple] = None,
             max_bytes: Optional[int] = None,
-            pinned: Optional[Dict[str, str]] = None) -> HttpResponse:
+            pinned: Optional[Dict[str, str]] = None,
+            timeout: Optional[float] = None) -> HttpResponse:
         """Return the first matching reply or raise it if it is an exception."""
         self.calls.append(url)
         self.pinned.append(pinned)

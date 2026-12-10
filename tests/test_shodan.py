@@ -91,6 +91,18 @@ class ShodanDecidesTest(unittest.TestCase):
         self.assertEqual(len(kept), 2)
         self.assertEqual(overruled, [])
 
+    def test_unknown_village_takes_oblast_from_another_source(self) -> None:
+        votes = [obs("shodan", None, "?mala-petrykivka", 0.9, 0.8),
+                 obs("ip_api", "UA-12", "?mala-petrykivka", 0.65, 0.45),
+                 obs("whois", "UA-30", "kyiv", 0.51, 0.42),
+                 obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)] + AgglomerationTest.GEO
+        oblast, city, _ = score(votes, gazetteer(), ModelParams(shodan_decisive=True))
+        self.assertEqual(oblast.best.key, "UA-12")
+        self.assertEqual(city.best.key, "?mala-petrykivka")
+
+    def test_petrykivka_is_known(self) -> None:
+        self.assertEqual(gazetteer().city_oblast(gazetteer().find_city("Petrykivka")), "UA-12")
+
     def test_shodan_votes_when_not_decisive(self) -> None:
         oblast, _, _ = score(self.VOTES, gazetteer(), ModelParams(shodan_decisive=False))
         self.assertEqual(oblast.best.key, "UA-30")
@@ -139,26 +151,62 @@ class ShodanWebTest(unittest.TestCase):
         waited = sum(call.args[0] for call in self.sleep.call_args_list)
         self.assertGreater(waited, 9)
 
-    def test_challenge_turns_the_source_off(self) -> None:
+    def test_challenge_three_times_turns_the_source_off(self) -> None:
         page = b"<html><title>Just a moment...</title>cf-challenge</html>"
         src, http = web([("www.shodan.io/host/", page)])
-        first = src.lookup(LookupContext(IP))
-        self.assertIn("Shodan web недоступний", first.notes[0])
-        second = src.lookup(LookupContext("91.0.0.2"))
-        self.assertEqual(second.summary, "вимкнено")
-        self.assertEqual(len(http.calls), 1)  # no retries
+        first = src.lookup(LookupContext("91.0.0.1"))
+        self.assertIn("перевірку або вхід", first.notes[0])
+        self.assertEqual(first.summary, "не прочитано")
+        src.lookup(LookupContext("91.0.0.2"))
+        third = src.lookup(LookupContext("91.0.0.3"))
+        self.assertIn("Shodan web недоступний", third.notes[0])
+        fourth = src.lookup(LookupContext("91.0.0.4"))
+        self.assertEqual(fourth.summary, "вимкнено")
+        self.assertEqual(len(http.calls), 3)
 
-    def test_rate_limit_turns_the_source_off(self) -> None:
-        from ip_geo_locator.http import RATE_LIMIT
-        src, _ = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+    def test_device_banner_with_login_words_is_not_a_challenge(self) -> None:
+        # a real host page shows the devices' banners: "Access denied", "Please log in"
+        page = PAGE.replace("</table>", "</table><pre>HTTP/1.1 401 Access Denied\n"
+                            "Please log in</pre>").encode()
+        src, _ = web([("www.shodan.io/host/", page)])
         result = src.lookup(LookupContext(IP))
-        self.assertIn("недоступний", result.notes[0])
-        self.assertIsNone(result.error)
+        self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
 
-    def test_page_without_fields_turns_it_off(self) -> None:
+    def test_good_page_resets_the_problem_count(self) -> None:
+        src, http = web([])
+        bad = b"<html>new layout</html>"
+        for ip, page in (("91.0.0.1", bad), ("91.0.0.2", bad), ("91.0.0.3", PAGE.encode()),
+                         ("91.0.0.4", bad), ("91.0.0.5", bad)):
+            http.rules = [("www.shodan.io/host/", page)]
+            result = src.lookup(LookupContext(ip))
+        self.assertEqual(result.summary, "не прочитано")
+        self.assertFalse(src._off)
+
+    def test_rate_limit_waits_and_retries_once(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        src, http = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+        result = src.lookup(LookupContext(IP))
+        self.assertEqual(len(http.calls), 2)
+        self.assertIn("недоступний", result.notes[0])
+        waited = sum(call.args[0] for call in self.sleep.call_args_list)
+        self.assertGreater(waited, 59)
+
+    def test_page_without_fields_is_reported(self) -> None:
         src, _ = web([("www.shodan.io/host/", b"<html>new layout</html>")])
         result = src.lookup(LookupContext(IP))
         self.assertIn("не знайдено полів", result.notes[0])
+
+    def test_own_timeout(self) -> None:
+        src, http = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_timeout=45)
+        seen = []
+        original = http.get
+
+        def get(url, **kwargs):
+            seen.append(kwargs.get("timeout"))
+            return original(url, **kwargs)
+        http.get = get
+        src.lookup(LookupContext(IP))
+        self.assertEqual(seen, [45])
 
     def test_off_by_default_and_api_key_wins(self) -> None:
         names = [s.__class__.__name__ for s in build_sources(make_settings(), FakeHttp(),

@@ -79,6 +79,7 @@ class Settings:
     shodan_key: str = ""
     shodan_decisive: bool = True
     shodan_web_interval: float = 10.0
+    shodan_web_timeout: float = 30.0
     geofeed_doh: bool = True
     doh_url: str = "https://dns.google/resolve"
 
@@ -315,6 +316,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
             settings.doh_url = url
     settings.shodan_web_interval = _number(parser, "shodan", "web_interval_seconds", 10, 10,
                                            3600)
+    settings.shodan_web_timeout = _number(parser, "shodan", "web_timeout_seconds", 30, 5, 300)
     settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
         or "Київ"
     settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,

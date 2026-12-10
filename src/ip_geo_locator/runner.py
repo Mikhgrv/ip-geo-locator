@@ -15,7 +15,7 @@ from ip_geo_locator.http import NETWORK, HttpClient
 from ip_geo_locator.input_reader import InputEntry, read_input
 from ip_geo_locator.models import (
     FREEIPAPI, GEO_SERVICES, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
-    NETWORK_UNKNOWN, PTR, RIPESTAT, WHOIS, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
+    NETWORK_UNKNOWN, PTR, RIPESTAT, SHODAN, WHOIS, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
     SourceResult,
 )
 from ip_geo_locator.places import Gazetteer
@@ -111,6 +111,11 @@ class Processor:
             disagreement = disagreement_note(result, self.gazetteer)
             if disagreement:
                 result.notes.append(disagreement)
+            shodan = next((o for o in result.observations if o.source == SHODAN), None)
+            if shodan is not None and self.params.shodan_decisive and not disagreement:
+                place = shodan.city_label or self.gazetteer.city_name(shodan.city_key) \
+                    or self.gazetteer.region_name(shodan.oblast_code)
+                result.notes.append(f"Shodan: {place}")
         if not result.observations:
             result.notes.append("жодне джерело не вказало область чи місто")
         best_obl, best_city = result.oblast.best, result.city.best

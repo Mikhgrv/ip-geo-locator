@@ -13,6 +13,7 @@ source is the user's choice (see README).
 from __future__ import annotations
 
 import html
+import logging
 import re
 import threading
 import time
@@ -21,6 +22,8 @@ from typing import Dict, Optional
 from ip_geo_locator.http import AUTH, NOT_FOUND, RATE_LIMIT, HttpError
 from ip_geo_locator.models import SHODAN, SourceResult
 from ip_geo_locator.sources.base import LookupContext, Source
+
+LOG = logging.getLogger(__name__)
 
 URL = "https://www.shodan.io/host/{ip}"
 MIN_INTERVAL = 10.0
@@ -54,39 +57,82 @@ def parse_host_page(page: str) -> Dict[str, Optional[str]]:
             "organization": _field(page, "Organization")}
 
 
+def challenge_marker(page: str) -> Optional[str]:
+    """The anti-bot or login marker found at the top of the page, if any.
+
+    Only meaningful when the page has no host facts: a real host page shows the
+    devices' own banners, which often say "Access denied" or "Please log in".
+    """
+    low = page[:20000].lower()
+    return next((marker for marker in _CHALLENGE if marker in low), None)
+
+
 def is_challenge(page: str) -> bool:
     """True for an anti-bot or login page instead of the host page."""
-    low = page[:20000].lower()
-    return any(marker in low for marker in _CHALLENGE)
+    return not any(parse_host_page(page).values()) and challenge_marker(page) is not None
+
+
+#: Page problems (no fields, anti-bot page) in a row before the source gives up.
+MAX_PAGE_PROBLEMS = 3
+#: Pause after HTTP 429 before the single retry, seconds.
+RATE_LIMIT_PAUSE = 60.0
 
 
 class ShodanWebSource(Source):
     """One page per address, spaced out; switches itself off when blocked."""
 
     name = SHODAN
+    can_give_up = True
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._lock = threading.Lock()
         self._last = 0.0
         self._off = False
+        self._problems = 0
         self._cache: Dict[str, Dict[str, Optional[str]]] = {}
 
     @property
     def interval(self) -> float:
         return max(MIN_INTERVAL, float(self.settings.shodan_web_interval))
 
-    def _wait(self) -> None:
+    def _wait(self, extra: float = 0.0) -> None:
         with self._lock:
-            delay = self._last + self.interval - time.monotonic()
+            delay = self._last + self.interval + extra - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
             self._last = time.monotonic()
 
-    def _turn_off(self, result: SourceResult, why: str) -> None:
+    def _turn_off(self, result: SourceResult, ip: str, why: str) -> None:
         self._off = True
         result.summary = "вимкнено"
-        result.notes.append(f"{OFF_NOTE} ({why}); до кінця запуску не використовується")
+        note = f"{OFF_NOTE} ({why}); до кінця запуску не використовується"
+        LOG.warning("Shodan web: %s: %s", ip, note)
+        result.notes.append(note)
+
+    def _problem(self, result: SourceResult, ip: str, why: str) -> None:
+        """A page we could not read: note it; give up only after several in a row."""
+        self._problems += 1
+        if self._problems >= MAX_PAGE_PROBLEMS:
+            self._turn_off(result, ip, f"{why}, {self._problems} рази поспіль")
+            return
+        LOG.warning("Shodan web: %s: %s", ip, why)
+        result.summary = "не прочитано"
+        result.notes.append(f"Shodan web: {why}")
+
+    def _get(self, ip: str) -> str:
+        url = URL.format(ip=ip)
+        timeout = self.settings.shodan_web_timeout
+        try:
+            body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
+        except HttpError as exc:
+            if exc.kind != RATE_LIMIT:
+                raise
+            LOG.warning("Shodan web: %s: HTTP 429, пауза %g с і ще одна спроба", ip,
+                        RATE_LIMIT_PAUSE)
+            self._wait(RATE_LIMIT_PAUSE)
+            body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
+        return body.decode("utf-8", errors="replace")
 
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         if self._off:
@@ -96,30 +142,31 @@ class ShodanWebSource(Source):
         if facts is None:
             self._wait()
             try:
-                page = self.http.get(URL.format(ip=ctx.ip),
-                                     max_bytes=3 * 1024 * 1024).body.decode(
-                                         "utf-8", errors="replace")
+                page = self._get(ctx.ip)
             except HttpError as exc:
                 if exc.kind == NOT_FOUND:
                     result.summary = "немає даних"
                     self._cache[ctx.ip] = {}
                     return
                 if exc.kind in (AUTH, RATE_LIMIT):
-                    self._turn_off(result, exc.user_text)
+                    self._turn_off(result, ctx.ip, exc.user_text)
                     return
                 raise
-            if is_challenge(page):
-                self._turn_off(result, "сайт показав перевірку або вхід")
-                return
             facts = parse_host_page(page)
             if not any(facts.values()):
-                self._turn_off(result, "не знайдено полів City/Country на сторінці")
+                marker = challenge_marker(page)
+                why = (f"сайт показав перевірку або вхід («{marker}»)" if marker
+                       else "не знайдено полів City/Country на сторінці")
+                self._problem(result, ctx.ip, why)
                 return
+            self._problems = 0
             self._cache[ctx.ip] = facts
         result.raw = dict(facts)
         if not facts:
             result.summary = "немає даних"
             return
+        LOG.info("Shodan web: %s: %s, %s", ctx.ip, facts.get("city") or "—",
+                 facts.get("country") or "—")
         country = (facts.get("country") or "").strip()
         if country and country.lower() not in ("ukraine", "україна", "ua"):
             self.outside_ukraine(result, country, None, facts.get("city"))

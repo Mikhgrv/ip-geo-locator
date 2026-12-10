@@ -60,7 +60,7 @@ class CrimeaTest(unittest.TestCase):
 class DnsFailHttp(FakeHttp):
     """System DNS cannot find the geofeed host; a pinned address works."""
 
-    def get(self, url, auth=None, max_bytes=None, pinned=None):
+    def get(self, url, auth=None, max_bytes=None, pinned=None, timeout=None):
         if "dns.google" in url:
             return super().get(url, auth, max_bytes, pinned)
         self.calls.append(url)

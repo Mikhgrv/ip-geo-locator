@@ -281,6 +281,11 @@ resolve ("Temporary failure in name resolution"). Then the program asks DNS-over
 to it directly; TLS still checks the certificate for the real host name. The Sources
 column then says «(через DoH)». `[geofeed] doh = ні` turns this off.
 
+### Checking one address
+
+`python3 ip_geo_locator.py --ip 82.207.90.205` prints what every source said for that
+address (Shodan web included), the result and the notes, without writing files.
+
 ### Sypex Geo, switching sources off, failing services
 
 **Sypex Geo City** is an optional offline database. Download "Sypex Geo City, UTF-8" from
@@ -629,6 +634,11 @@ Geofeed кримських мереж часто лежить на домена�
 (`[geofeed] doh_url`, типово `https://dns.google/resolve`) і з'єднується з нею напряму;
 сертифікат при цьому перевіряється для справжнього імені сервера. У колонці «Джерела»
 з'явиться «(через DoH)». `[geofeed] doh = ні` вимикає це.
+
+### Перевірка однієї адреси
+
+`python3 ip_geo_locator.py --ip 82.207.90.205` показує, що сказало кожне джерело для цієї
+адреси (зокрема Shodan web), результат і примітки; файли не записуються.
 
 ### Sypex Geo, вимикання джерел, сервіси, що не відповідають
 

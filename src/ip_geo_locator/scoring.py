@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -288,8 +290,16 @@ def shodan_split(observations: List[Observation], gazetteer: Gazetteer
     in Kyiv oblast (Ukrainka, Obukhiv), the "Kyiv" of the other sources is
     overruled, otherwise it would outvote Shodan.
     """
-    shodan = next((o for o in observations if o.source == SHODAN and o.oblast_code), None)
-    if shodan is None:
+    shodan = next((o for o in observations if o.source == SHODAN), None)
+    if shodan is not None and not shodan.oblast_code and shodan.city_key:
+        # a village missing from our list: another source may know its oblast
+        known = next((o.oblast_code for o in observations
+                      if o.source != SHODAN and o.city_key == shodan.city_key
+                      and o.oblast_code), None)
+        if known:
+            shodan = dataclasses.replace(shodan, oblast_code=known)
+            observations = [shodan if o.source == SHODAN else o for o in observations]
+    if shodan is None or not shodan.oblast_code:
         return observations, []
     if shodan.oblast_code == KYIV_CITY_CODE:
         area = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
