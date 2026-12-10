@@ -15,15 +15,18 @@ from ip_geo_locator.http import NETWORK, HttpClient
 from ip_geo_locator.input_reader import InputEntry, read_input
 from ip_geo_locator.models import (
     FREEIPAPI, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
-    NETWORK_UNKNOWN, PTR, RIPESTAT, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
+    NETWORK_UNKNOWN, PTR, RIPESTAT, WHOIS, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
     SourceResult,
 )
 from ip_geo_locator.places import Gazetteer
-from ip_geo_locator.scoring import ModelParams, score
+from ip_geo_locator.scoring import KYIV_CITY_CODE, REGISTRY_SOURCES, ModelParams, score
 from ip_geo_locator.sources import LookupContext, Source, build_sources
 from ip_geo_locator.sources.territory import Territory
 
 LOG = logging.getLogger(__name__)
+
+#: Geo databases often put a Ukrainian address in Kyiv when they do not know better.
+KYIV_ONLY_GEO_NOTE = "Київ лише за геобазами: реєстр RIPE місто не вказує"
 
 #: progress(done, total, current_ip)
 ProgressCallback = Callable[[int, int, str], None]
@@ -87,6 +90,10 @@ class Processor:
         if not result.observations:
             result.notes.append("жодне джерело не вказало область чи місто")
         best_obl, best_city = result.oblast.best, result.city.best
+        if best_obl and best_obl.key == KYIV_CITY_CODE and not any(
+                o.source in REGISTRY_SOURCES and (o.oblast_code or o.city_key)
+                for o in result.observations):
+            result.notes.append(KYIV_ONLY_GEO_NOTE)
         if best_obl and best_city and best_city.oblast_code \
                 and best_city.oblast_code != best_obl.key:
             result.notes.append("суперечність між рівнями")
@@ -161,7 +168,7 @@ def offline_suspected(results: List[IpResult]) -> bool:
     if not looked_up:
         return False
     for res in looked_up:
-        online = [s for s in res.sources if s.source != PTR]
+        online = [s for s in res.sources if s.source not in (PTR, WHOIS)]
         if res.observations or not any(s.error_kind == NETWORK for s in online):
             return False
         if any(s.info for s in online):

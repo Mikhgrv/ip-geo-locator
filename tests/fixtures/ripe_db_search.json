@@ -1,0 +1,21 @@
+{"objects": {"object": [
+  {"type": "inetnum",
+   "attributes": {"attribute": [
+     {"name": "inetnum", "value": "198.51.100.0 - 198.51.100.255"},
+     {"name": "netname", "value": "UA-EXAMPLE-NET"},
+     {"name": "country", "value": "UA"},
+     {"name": "geofeed", "value": "https://geofeed.example.org/feed.csv"},
+     {"name": "org", "value": "ORG-SN1-RIPE"},
+     {"name": "status", "value": "ASSIGNED PI"},
+     {"name": "source", "value": "RIPE", "comment": "Filtered"}]}},
+  {"type": "organisation",
+   "attributes": {"attribute": [
+     {"name": "organisation", "value": "ORG-SN1-RIPE"},
+     {"name": "org-name", "value": "Example Zp LLC"},
+     {"name": "address", "value": "Ukraine, 69093 Zaporozhie, 6 Example st, fl.89"},
+     {"name": "source", "value": "RIPE", "comment": "Filtered"}]}},
+  {"type": "route",
+   "attributes": {"attribute": [
+     {"name": "route", "value": "198.51.100.0/24"},
+     {"name": "descr", "value": "Example Zp"},
+     {"name": "origin", "value": "AS64500"}]}}]}}

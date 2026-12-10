@@ -194,6 +194,11 @@ a suburb named by whois or PTR is not lost, and the table shows it next to the m
 `Київ, можливо Українка 39%`. The other way round, when whois, geofeed or PTR place a
 network in another region (for example the organisation address is in Zaporizhzhia),
 the databases' "Kyiv" is treated as their usual fallback and counts very little.
+The inetnum, its `geofeed` and the organisation address are also read straight from the
+RIPE Database (one search request per address), because RIPEstat's answer can miss
+them. When only the databases say "Kyiv" and the registry names no place, the note
+«Київ лише за геобазами» warns that this is likely their default. The column
+«Джерела» shows what each registry source found («місто не вказано», «немає посилання»).
 
 **Optional IP2Location LITE.** A free offline database can be added as one more source:
 register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
@@ -449,7 +454,12 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 яке назвали whois чи PTR, не губиться, і таблиця показує його поруч з основним містом:
 `Київ, можливо Українка 39%`. І навпаки: якщо whois, geofeed чи PTR вказують на інший
 регіон (наприклад, адреса організації в Запоріжжі), «Київ» від геобаз вважається їхнім
-звичним запасним варіантом і майже не враховується.
+звичним запасним варіантом і майже не враховується. Inetnum, його `geofeed` та адресу
+організації програма також читає напряму з бази RIPE (один пошуковий запит на адресу),
+бо у відповіді RIPEstat їх може не бути. Якщо «Київ» кажуть лише геобази, а реєстр
+місця не називає, примітка «Київ лише за геобазами» попереджає, що це, найімовірніше,
+їхнє значення за замовчуванням. Стовпець «Джерела» показує, що знайшли джерела
+реєстру («місто не вказано», «немає посилання»).
 
 **Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
 джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`

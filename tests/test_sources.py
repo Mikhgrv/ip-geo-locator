@@ -48,6 +48,30 @@ class RipeStatTest(unittest.TestCase):
         self.assertEqual(ctx.shared["route"]["route"], ["198.51.100.0/22"])
         self.assertEqual(ctx.shared["autnum"]["as-name"], ["EXNET-AS"])
 
+    def test_ripe_db_search_fills_geofeed_org_and_route(self) -> None:
+        # RIPEstat's answer has no geofeed attribute and names another org; the RIPE DB
+        # search supplies the geofeed link and the organisation with its address.
+        rules = [("rest.db.ripe.net/search.json", fixture_json("ripe_db_search.json"))] \
+            + ripestat_rules()
+        source, http = build(RipeStatSource, rules)
+        ctx = LookupContext(IP)
+        result = source.lookup(ctx)
+        self.assertIsNone(result.error)
+        self.assertTrue(any("query-string=198.51.100.17" in url for url in http.calls))
+        self.assertEqual(ctx.shared["whois"]["geofeed"], ["https://geofeed.example.org/feed.csv"])
+        self.assertEqual(ctx.shared["whois"]["netname"], ["UA-SMALLNET-NIZHYN"])
+        self.assertIn("Zaporozhie", ctx.shared["org"]["address"][0])
+        self.assertEqual(result.info["org_from"], "search")
+        self.assertIn("organisation", result.info["ripe_db"])
+
+    def test_ripe_db_search_failure_is_recorded_not_fatal(self) -> None:
+        source, _ = build(RipeStatSource, ripestat_rules())
+        ctx = LookupContext(IP)
+        result = source.lookup(ctx)
+        self.assertIsNone(result.error)
+        self.assertTrue(result.info["ripe_db"].startswith("помилка"))
+        self.assertEqual(result.info["org_from"], "lookup")
+
     def test_rate_limit_is_a_note(self) -> None:
         source, _ = build(RipeStatSource, [("stat.ripe.net", HttpError(RATE_LIMIT))])
         result = source.lookup(LookupContext(IP))
@@ -270,3 +294,37 @@ class PipelineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def kyiv_geo_rules(search=None):
+    """RIPE data without any place, and both free geo services saying Kyiv."""
+    empty = {"data": {"records": [], "irr_records": []}}
+    rules = [("rest.db.ripe.net/search.json", search)] if search else []
+    return rules + [
+        ("network-info", fixture_json("ripestat_network_info.json")),
+        ("as-overview", fixture_json("ripestat_as_overview.json")),
+        ("whois/data.json", empty),
+        ("ip-api.com", {"status": "success", "countryCode": "UA", "region": "30",
+                        "regionName": "Kyiv City", "city": "Kyiv", "lat": 50.45,
+                        "lon": 30.52, "isp": "x", "org": "x", "as": "AS64500 x",
+                        "mobile": False, "proxy": False, "hosting": False}),
+        ("freeipapi.com", {"countryCode": "UA", "cityName": "Kyiv",
+                           "regionName": "Kyiv City", "latitude": 50.45,
+                           "longitude": 30.52}),
+    ]
+
+
+class KyivDefaultTest(unittest.TestCase):
+    def test_kyiv_only_from_geo_databases_gets_a_note(self) -> None:
+        result = processor(kyiv_geo_rules(), maxmind_license_key="").process(entry())
+        self.assertEqual(result.oblast.best.key, "UA-30")
+        self.assertIn("Київ лише за геобазами", " / ".join(result.notes))
+        whois = next(s for s in result.sources if s.source == "whois")
+        self.assertEqual(whois.summary, "місто не вказано")
+
+    def test_org_address_from_ripe_db_search_beats_kyiv_default(self) -> None:
+        search = fixture_json("ripe_db_search.json")
+        result = processor(kyiv_geo_rules(search), maxmind_license_key="").process(entry())
+        self.assertEqual(result.oblast.best.key, "UA-23")
+        self.assertNotIn("Київ лише за геобазами", " / ".join(result.notes))
+

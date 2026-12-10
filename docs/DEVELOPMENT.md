@@ -28,7 +28,9 @@ passed explicitly, so tests replace them with fakes.
    - every enabled source is called in order (RIPEstat first; whois text and geofeed use
      the whois data it puts into `LookupContext.shared`);
    - RIPEstat also shares the most specific route object, the aut-num object and the
-     organisation object (from the RIPE DB REST API) for the whois-text source;
+     organisation object for the whois-text source; one RIPE DB REST search
+     (`search.json?query-string=<ip>`) fills the inetnum attributes RIPEstat left out
+     (e.g. `geofeed`), the organisation and the route; failures go to `info`;
    - each source returns a `SourceResult` with observations, notes, a short summary and
      `info` (ASN, provider, mobile flag, …); errors never propagate;
    - provider, ASN, inetnum and network type are taken from the results;

@@ -96,6 +96,7 @@ class GeofeedSource(Source):
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         url = find_geofeed_url(ctx.shared.get("whois") or {})
         if not url:
+            result.summary = "немає посилання"
             return
         result.info["url"] = url
         entry = longest_match(self._load(url), ctx.ip)

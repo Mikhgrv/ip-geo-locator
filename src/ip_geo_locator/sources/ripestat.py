@@ -12,6 +12,7 @@ from ip_geo_locator.sources.base import LookupContext, Source
 
 BASE_URL = "https://stat.ripe.net/data/{call}/data.json"
 ORG_URL = "https://rest.db.ripe.net/ripe/organisation/{handle}.json"
+SEARCH_URL = "https://rest.db.ripe.net/search.json"
 SOURCE_APP = "ip-geo-locator"
 SUBALLOCATION = "субвиділення"
 
@@ -123,6 +124,29 @@ def rest_attrs(payload: Any) -> Dict[str, List[str]]:
     return attrs
 
 
+def search_url(ip: str) -> str:
+    """RIPE DB REST search for an address: the inetnum plus the objects it references."""
+    query = urllib.parse.urlencode({"query-string": ip, "source": "RIPE"})
+    return SEARCH_URL + "?" + query
+
+
+def search_objects(payload: Any) -> Dict[str, List[Dict[str, List[str]]]]:
+    """``{object type: [attributes, ...]}`` from a RIPE DB REST search answer."""
+    found: Dict[str, List[Dict[str, List[str]]]] = {}
+    try:
+        objects = payload["objects"]["object"]
+    except (KeyError, TypeError):
+        return found
+    for obj in objects if isinstance(objects, list) else []:
+        if not isinstance(obj, dict):
+            continue
+        attrs = rest_attrs({"objects": {"object": [obj]}})
+        kind = str(obj.get("type") or "").lower() or next(iter(attrs), "")
+        if kind:
+            found.setdefault(kind, []).append(attrs)
+    return found
+
+
 def holder_name(holder: str) -> str:
     """``"EXNET-AS - ExampleNet LLC"`` -> ``"ExampleNet LLC"``."""
     holder = (holder or "").strip()
@@ -160,11 +184,23 @@ class RipeStatSource(Source):
         whois = _data(self.http.get_json(ripestat_url("whois", ctx.ip)))
         raw["whois"] = whois
         inetnum = most_specific_inetnum(whois.get("records") or [])
+        db = self._ripe_db(ctx.ip, raw, result)
+        inetnum = self._merge_inetnum(inetnum, db, result)
         ctx.shared["whois"] = inetnum or {}
-        ctx.shared["route"] = most_specific_route(whois.get("irr_records") or [], ctx.ip) or {}
+        route = most_specific_route(whois.get("irr_records") or [], ctx.ip)
+        if not route:
+            route = (db.get("route") or db.get("route6") or [None])[0]
+        ctx.shared["route"] = route or {}
         as_org = self._as_org(asn, raw, ctx)
         org_handle = ((inetnum or {}).get("org") or [""])[0] or as_org
-        ctx.shared["org"] = self._org(org_handle, raw)
+        org = self._org_from_search(org_handle, db)
+        if org:
+            result.info["org_from"] = "search"
+        else:
+            org = self._org(org_handle, raw, result)
+        ctx.shared["org"] = org
+        result.info["org_handle"] = org_handle
+        result.info["org_address"] = "; ".join(org.get("address", []))
         if not inetnum:
             result.summary = holder_name(holder) or "—"
             return
@@ -205,15 +241,76 @@ class RipeStatSource(Source):
                     return attrs["org"][0].upper()
         return ""
 
-    def _org(self, handle: str, raw: Dict[str, Any]) -> Dict[str, List[str]]:
+    def _ripe_db(self, ip: str, raw: Dict[str, Any], result: SourceResult
+                 ) -> Dict[str, List[Dict[str, List[str]]]]:
+        """Search the RIPE DB directly: inetnum, its organisation and route in one call.
+
+        RIPEstat's whois answer does not always carry every attribute (e.g. ``geofeed``)
+        and never the organisation's address, so this is the second source for both.
+        Failures are kept in ``info["ripe_db"]`` and never stop the lookup.
+        """
+        try:
+            payload = self.http.get_json(search_url(ip))
+        except HttpError as exc:
+            result.info["ripe_db"] = f"помилка: {exc.user_text}"
+            return {}
+        found = search_objects(payload)
+        raw["ripe-db-search"] = found
+        result.info["ripe_db"] = ", ".join(sorted(found)) or "порожньо"
+        return found
+
+    @staticmethod
+    def _merge_inetnum(inetnum: Optional[Dict[str, List[str]]],
+                       db: Dict[str, List[Dict[str, List[str]]]], result: SourceResult
+                       ) -> Optional[Dict[str, List[str]]]:
+        """Fill what RIPEstat left out of the inetnum from the RIPE DB search answer."""
+        candidates = [{**attrs} for attrs in db.get("inetnum", []) + db.get("inet6num", [])]
+        best: Optional[Tuple[int, Dict[str, List[str]]]] = None
+        for attrs in candidates:
+            size = _range_size(attrs)
+            if size is not None and (best is None or size < best[0]):
+                best = (size, attrs)
+        if best is None:
+            return inetnum
+        db_inetnum = best[1]
+        if not inetnum:
+            result.info["inetnum_from"] = "ripe_db"
+            return db_inetnum
+        if _range_size(db_inetnum) != _range_size(inetnum):
+            if (_range_size(db_inetnum) or 0) < (_range_size(inetnum) or 1 << 130):
+                result.info["inetnum_from"] = "ripe_db"
+                return db_inetnum
+            return inetnum
+        merged = {key: list(values) for key, values in inetnum.items()}
+        for key, values in db_inetnum.items():
+            if key not in merged:
+                merged[key] = list(values)
+        return merged
+
+    @staticmethod
+    def _org_from_search(handle: str, db: Dict[str, List[Dict[str, List[str]]]]
+                         ) -> Dict[str, List[str]]:
+        handle = handle.strip().upper()
+        orgs = db.get("organisation", [])
+        for attrs in orgs:
+            if (attrs.get("organisation") or [""])[0].strip().upper() == handle:
+                return attrs
+        return orgs[0] if orgs and not handle else {}
+
+    def _org(self, handle: str, raw: Dict[str, Any],
+             result: Optional[SourceResult] = None) -> Dict[str, List[str]]:
         """Attributes of the organisation object (its address) from the RIPE DB."""
         handle = handle.strip().upper()
         if not handle.startswith("ORG-"):
             return {}
         try:
             payload = self.http.get_json(ORG_URL.format(handle=urllib.parse.quote(handle)))
-        except HttpError:
+        except HttpError as exc:
+            if result is not None:
+                result.info["org_error"] = exc.user_text
             return {}
         attrs = rest_attrs(payload)
         raw["organisation"] = attrs
+        if result is not None:
+            result.info["org_from"] = "lookup"
         return attrs

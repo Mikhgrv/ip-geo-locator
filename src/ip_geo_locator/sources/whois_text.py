@@ -50,6 +50,9 @@ class WhoisTextSource(Source):
     name = WHOIS
 
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
+        checked = [TIER_LABELS[key] for key, _f, _x in TIERS if ctx.shared.get(key)]
+        result.info["checked"] = ", ".join(checked) or "немає даних"
+        result.summary = "місто не вказано"
         for key, fields, factor in TIERS:
             attrs = ctx.shared.get(key) or {}
             texts = [" ".join(attrs.get(field, [])) for field in fields]
