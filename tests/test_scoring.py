@@ -136,3 +136,30 @@ class RoundingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgglomerationTest(unittest.TestCase):
+    GEO = [obs("maxmind", "UA-30", "kyiv", 0.7, 0.5, radius=20),
+           obs("ip_api", "UA-30", "kyiv", 0.65, 0.45),
+           obs("freeipapi", "UA-30", "kyiv", 0.6, 0.4)]
+
+    def test_suburb_not_crushed_by_kyiv_votes(self) -> None:
+        suburb = obs("whois", "UA-32", "ukrainka", 0.85 * 0.6, 0.7 * 0.6)
+        _, city, _ = score([suburb] + self.GEO, gazetteer(), ModelParams())
+        probs = {c.key: c.probability for c in city.candidates}
+        self.assertGreater(probs["ukrainka"], 0.2)
+        self.assertGreater(probs["kyiv"], probs["ukrainka"])
+        self.assertAlmostEqual(total(city), 1.0, places=9)
+
+    def test_far_city_gets_no_credit(self) -> None:
+        far = obs("whois", "UA-74", "nizhyn", 0.85 * 0.6, 0.7 * 0.6)
+        _, city, _ = score([far] + self.GEO, gazetteer(), ModelParams())
+        probs = {c.key: c.probability for c in city.candidates}
+        self.assertLess(probs["nizhyn"], 0.05)
+
+    def test_only_geo_services_give_credit(self) -> None:
+        votes = [obs("whois", "UA-30", "kyiv", 0.85, 0.7), obs("ptr", "UA-32", "boiarka")]
+        _, city, _ = score(votes, gazetteer(), NO_CORRECTION)
+        probs = {c.key: c.probability for c in city.candidates}
+        # symmetric model without agglomeration credit: the stronger source wins clearly
+        self.assertGreater(probs["kyiv"], probs["boiarka"])

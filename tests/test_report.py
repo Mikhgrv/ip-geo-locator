@@ -32,6 +32,18 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(row["Варіанти області"].endswith(tuple("0123456789")))
         self.assertIn("інше", row["Варіанти міста"])
 
+    def test_nearby_suburb_is_shown(self) -> None:
+        result = IpResult(1, "x", "62.244.25.249")
+        result.observations = [
+            Observation("whois", "UA-32", "ukrainka", 0.51, 0.42),
+            Observation("maxmind", "UA-30", "kyiv", 0.7, 0.5),
+            Observation("ip_api", "UA-30", "kyiv", 0.65, 0.45),
+            Observation("freeipapi", "UA-30", "kyiv", 0.6, 0.4)]
+        result.oblast, result.city, _ = score(result.observations, gazetteer(), ModelParams())
+        row = row_for(result, 3, gazetteer())
+        self.assertIn("можливо Українка", row["Місто"])
+        self.assertIn("Українка", row["Варіанти міста"])
+
     def test_csv_bom_and_delimiter(self) -> None:
         for delimiter in (";", ","):
             with tempfile.TemporaryDirectory() as tmp:

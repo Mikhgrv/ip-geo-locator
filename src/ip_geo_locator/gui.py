@@ -87,6 +87,8 @@ class App:
         self.csv_path: Optional[Path] = None
         self.sort_desc: Dict[str, bool] = {}
         self.closing = False
+        self.gazetteer: Any = None
+        self.top_variants = 3
         self.state_dir = app_dir()
         state = load_state(self.state_dir)
 
@@ -209,6 +211,12 @@ class App:
         if settings is None:
             return
         save_state(self.state_dir, {"last_file": str(path)})
+        from ip_geo_locator.places import Gazetteer
+        try:
+            self.gazetteer = Gazetteer.load(settings.data_dir)
+        except OSError:
+            self.gazetteer = None
+        self.top_variants = settings.top_variants
         self.tree.delete(*self.tree.get_children())
         self.stop_event.clear()
         self.run_btn.configure(state="disabled")
@@ -288,7 +296,7 @@ class App:
     def add_row(self, result: IpResult) -> None:
         """Insert one result into the table."""
         from ip_geo_locator.report import row_for
-        row = row_for(result, 3)
+        row = row_for(result, self.top_variants, self.gazetteer)
         self.tree.insert("", "end", values=(
             row["IP"], row["Провайдер"], row["Область"], row["Імовірність області, %"],
             row["Місто"], row["Імовірність міста, %"], row["Примітки"]))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
     GEO_SERVICES, PTR, Candidate, LevelEstimate, Observation,
@@ -20,6 +20,16 @@ MOBILE_CITY_FACTOR = 0.3
 MOBILE_OBLAST_FACTOR = 0.6
 
 _EPS = 1e-9
+
+#: Kyiv city and Kyiv oblast form one agglomeration: geolocation databases usually
+#: call any address there "Kyiv". A geolocation service's vote for Kyiv therefore
+#: also counts a little for the suburbs (settlements of Kyiv oblast), and a vote for
+#: Kyiv city a little for Kyiv oblast. See docs/METHOD.md.
+KYIV_CITY_KEY = "kyiv"
+KYIV_CITY_CODE = "UA-30"
+KYIV_OBLAST_CODE = "UA-32"
+SUBURB_CITY_FACTOR = 0.03
+SUBURB_OBLAST_FACTOR = 0.2
 
 
 @dataclass
@@ -95,11 +105,16 @@ def effective_votes(observations: List[Observation], params: ModelParams,
 
 
 def combine(votes: List[Vote], k: int, penalty: Optional[Dict[str, float]] = None,
-            other_penalty: float = 1.0) -> Tuple[Dict[str, float], float, Dict[str, Any]]:
+            other_penalty: float = 1.0,
+            affinity: Optional[Callable[[Vote, str], float]] = None
+            ) -> Tuple[Dict[str, float], float, Dict[str, Any]]:
     """Combine votes over ``k`` possible values.
 
     ``penalty`` multiplies the likelihood of named candidates (territory);
     ``other_penalty`` is the average multiplier of the values nobody named.
+    ``affinity(vote, candidate)`` may return a share ``a`` > 0 when a vote for one
+    value is also weak evidence for a nearby candidate: the factor is then
+    ``max(miss, a·r)`` instead of ``miss``.
     Returns ``(probabilities, other_probability, debug)``; they sum to 1.
     """
     named = []
@@ -117,11 +132,18 @@ def combine(votes: List[Vote], k: int, penalty: Optional[Dict[str, float]] = Non
         r = min(max(vote.r, _EPS), 1.0 - _EPS)
         return r ** vote.exponent
 
+    def near(vote: Vote, cand: str) -> float:
+        share = affinity(vote, cand) if affinity else 0.0
+        if share <= 0:
+            return miss(vote)
+        r = min(max(vote.r, _EPS), 1.0 - _EPS)
+        return max(miss(vote), (share * r) ** vote.exponent)
+
     likelihood: Dict[str, float] = {}
     for cand in named:
         value = 1.0
         for vote in votes:
-            value *= hit(vote) if vote.value == cand else miss(vote)
+            value *= hit(vote) if vote.value == cand else near(vote, cand)
         if penalty and cand in penalty:
             value *= penalty[cand]
         likelihood[cand] = value
@@ -152,7 +174,20 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
         if unvoted > 0:
             inside = len(set(allowed_oblasts) - named)
             other_penalty = (inside + OUTSIDE_FACTOR * (unvoted - inside)) / unvoted
-    probs, other, dbg = combine(oblast_votes, OBLAST_COUNT, penalty, other_penalty)
+    def oblast_affinity(vote: Vote, cand: str) -> float:
+        if vote.source in GEO_SERVICES and vote.value == KYIV_CITY_CODE \
+                and cand == KYIV_OBLAST_CODE:
+            return SUBURB_OBLAST_FACTOR
+        return 0.0
+
+    def city_affinity(vote: Vote, cand: str) -> float:
+        if vote.source in GEO_SERVICES and vote.value == KYIV_CITY_KEY \
+                and gazetteer.city_oblast(cand) == KYIV_OBLAST_CODE:
+            return SUBURB_CITY_FACTOR
+        return 0.0
+
+    probs, other, dbg = combine(oblast_votes, OBLAST_COUNT, penalty, other_penalty,
+                                oblast_affinity)
     oblast = LevelEstimate(observed=bool(oblast_votes), other=other, debug=dbg)
     oblast.candidates = sorted(
         (Candidate(c, gazetteer.region_name(c), p, c) for c, p in probs.items()),
@@ -166,7 +201,8 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
             code = gazetteer.city_oblast(vote.value)
             if code and code not in allowed_oblasts:
                 city_penalty[vote.value] = OUTSIDE_FACTOR
-    probs, other, dbg = combine(city_votes, params.city_count, city_penalty)
+    probs, other, dbg = combine(city_votes, params.city_count, city_penalty,
+                                affinity=city_affinity)
     labels = {o.city_key: o.city_label for o in observations if o.city_key and o.city_label}
     city = LevelEstimate(observed=bool(city_votes), other=other, debug=dbg)
     city.candidates = sorted(

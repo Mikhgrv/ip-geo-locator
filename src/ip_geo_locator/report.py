@@ -35,6 +35,33 @@ def _variants_text(variants: Sequence) -> str:
     return "; ".join(f"{label} {pct}" for label, pct in variants)
 
 
+#: Minimal shown percentage of a nearby settlement to mention it next to the main city.
+NEARBY_MIN_PERCENT = 1
+
+
+def nearby_alternative(result: IpResult, variants: Sequence,
+                       gazetteer: Optional[Gazetteer]) -> str:
+    """``"Українка 9%"`` when a less likely variant is a known place near the best city.
+
+    "Near" means the same oblast, or the Kyiv agglomeration (Kyiv city and Kyiv oblast).
+    This keeps a suburb named by a minority source visible instead of losing it.
+    """
+    best = result.city.best
+    if gazetteer is None or best is None or not best.oblast_code:
+        return ""
+    area = {best.oblast_code}
+    if area & {"UA-30", "UA-32"}:
+        area = {"UA-30", "UA-32"}
+    shown = dict(variants)
+    for cand in result.city.candidates[1:]:
+        pct = shown.get(cand.label)
+        if pct is None or pct < NEARBY_MIN_PERCENT or cand.key.startswith("?"):
+            continue
+        if cand.oblast_code in area:
+            return f"{cand.label} {pct}%"
+    return ""
+
+
 def row_for(result: IpResult, top: int, gazetteer: Optional[Gazetteer] = None) -> Dict[str, str]:
     """Flatten one result into the table columns."""
     row = {c: "" for c in COLUMNS}
@@ -65,6 +92,9 @@ def row_for(result: IpResult, top: int, gazetteer: Optional[Gazetteer] = None) -
         if gazetteer and best_city.oblast_code and (
                 not best_obl or best_city.oblast_code != best_obl.key):
             label = f"{label} ({gazetteer.region_name(best_city.oblast_code)})"
+        hint = nearby_alternative(result, city_variants, gazetteer)
+        if hint:
+            label = f"{label}, можливо {hint}"
         row["Місто"] = label
         row["Імовірність міста, %"] = str(city_variants[0][1])
         row["Варіанти міста"] = _variants_text(city_variants)
