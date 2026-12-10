@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -85,6 +86,7 @@ class App:
         self.output_dir: Optional[Path] = None
         self.csv_path: Optional[Path] = None
         self.sort_desc: Dict[str, bool] = {}
+        self.closing = False
         self.state_dir = app_dir()
         state = load_state(self.state_dir)
 
@@ -152,6 +154,7 @@ class App:
         handler = QueueLogHandler(self.messages)
         logging.getLogger("ip_geo_locator").addHandler(handler)
         self.show_sources()
+        root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
 
     # ----------------------------------------------------------------- helpers
@@ -234,8 +237,27 @@ class App:
             logging.getLogger(__name__).exception("run failed")
             self.messages.put(("failed", exc))
 
+    def close(self) -> None:
+        """Window closed: ask the worker to stop and leave the main loop at once."""
+        if self.closing:
+            return
+        self.closing = True
+        self.stop_event.set()
+        try:
+            self.root.quit()
+            self.root.destroy()
+        except Exception:  # noqa: BLE001 - the window may already be gone
+            pass
+
+    @property
+    def busy(self) -> bool:
+        """True while a worker thread is processing addresses."""
+        return self.worker is not None and self.worker.is_alive()
+
     def poll(self) -> None:
         """Apply queued messages on the main thread."""
+        if self.closing:
+            return
         try:
             while True:
                 kind, payload = self.messages.get_nowait()
@@ -338,8 +360,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     logging.basicConfig(level=logging.WARNING)
     root = tk.Tk()
-    App(root, default_config_path())
-    root.mainloop()
+    app = App(root, default_config_path())
+    # Ctrl+C in the terminal closes the window as well
+    signal.signal(signal.SIGINT, lambda *_: root.after(0, app.close))
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        app.close()
+    if app.busy:
+        # A request may still be waiting for its timeout (network, reverse DNS);
+        # the results of an interrupted run are not needed, so exit right away.
+        logging.shutdown()
+        os._exit(0)
     return 0
 
 
