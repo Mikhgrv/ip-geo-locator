@@ -221,6 +221,16 @@ oblast is the answer and the sources that disagree are only listed in the note
 About one request per second. Whether a free account may do host lookups depends on
 Shodan's plans; otherwise the note says the key has no access.
 
+**Shodan web (off by default).** If your Shodan plan has no API host lookups, set
+`[services] shodan_web = так` in `config.local.ini`: the program then reads the public page
+`https://www.shodan.io/host/<ip>` and takes City/Country from it. At most one request per
+`[shodan] web_interval_seconds` (10 by default, not less), no login and no cookies, one
+page per address per run. If the site shows a check/captcha, answers 403/429 or the page
+has no City/Country, the source switches itself off for the rest of the run with the note
+«Shodan web недоступний». **Automated reading of shodan.io may conflict with Shodan's
+terms of service; enabling it is your decision.** It works only while the page layout
+stays the same.
+
 **Small places first.** When a source names a village or a district town rather than
 an oblast centre, its city vote counts 1.5 times more (`[model] small_place_factor`;
 1 turns it off): databases fall back to big cities, so a small place is the stronger sign.
@@ -523,6 +533,15 @@ Geofeed з «Київ», коли whois чи шлях вказують інше,
 `ні` — Shodan голосує нарівні з іншими (0,90 / 0,80). Приблизно 1 запит на секунду. Чи дає
 безкоштовний акаунт доступ до пошуку за IP, залежить від тарифу Shodan; якщо ні, примітка
 скаже, що ключ не має доступу.
+
+**Shodan web (типово вимкнено).** Якщо ваш тариф Shodan не дає пошуку за IP через API,
+задайте `[services] shodan_web = так` у `config.local.ini`. Тоді програма читає публічну
+сторінку `https://www.shodan.io/host/<ip>` і бере з неї City/Country. Не частіше ніж раз
+на `[shodan] web_interval_seconds` (типово 10, не менше), без входу й cookies, одна сторінка
+на адресу за запуск. Якщо сайт показує перевірку чи капчу, відповідає 403/429 або на
+сторінці немає City/Country, джерело вимикається до кінця запуску з приміткою «Shodan web
+недоступний». **Автоматичне читання shodan.io може суперечити умовам Shodan; вмикаєте на
+власний розсуд.** Працює, поки не зміниться верстка сторінки.
 
 **Перевага малим населеним пунктам.** Якщо джерело назвало село чи райцентр, а не
 обласний центр, його голос за місто важить у 1,5 раза більше (`[model] small_place_factor`;

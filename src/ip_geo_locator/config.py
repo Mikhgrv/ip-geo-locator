@@ -10,16 +10,16 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, TRACEROUTE,
-    WHOIS,
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, SHODAN_WEB,
+    TRACEROUTE, WHOIS,
 )
 
-SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
-                 TRACEROUTE)
+SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, SHODAN, SHODAN_WEB, IP_API, FREEIPAPI,
+                 IP2LOCATION, TRACEROUTE)
 RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
                        TRACEROUTE)
 #: Services that stay off unless config.ini switches them on.
-OFF_BY_DEFAULT: Tuple[str, ...] = ()
+OFF_BY_DEFAULT: Tuple[str, ...] = (SHODAN_WEB,)
 OUTPUT_FORMATS = ("csv", "txt", "json")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
@@ -75,6 +75,7 @@ class Settings:
     maxmind_key_origin: str = ""
     shodan_key: str = ""
     shodan_decisive: bool = True
+    shodan_web_interval: float = 10.0
 
     def r(self, source: str, level: str) -> float:
         """Return the base reliability of ``source`` for ``level`` (oblast/city)."""
@@ -263,6 +264,8 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         settings.ip2location_file = ip2l
 
     settings.shodan_decisive = _bool(parser, "shodan", "decisive", True)
+    settings.shodan_web_interval = _number(parser, "shodan", "web_interval_seconds", 10, 10,
+                                           3600)
     settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
         or "Київ"
     settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,
@@ -316,6 +319,7 @@ def describe_sources(settings: Settings) -> List[str]:
         PTR: "PTR (зворотний DNS)",
         MAXMIND: "MaxMind",
         SHODAN: "Shodan (місто, яке показує shodan.io)",
+        SHODAN_WEB: "Shodan web (сторінка shodan.io/host, без ключа)",
         IP_API: "ip-api.com",
         FREEIPAPI: "FreeIPAPI",
         IP2LOCATION: "IP2Location LITE (локальний файл)",
@@ -329,6 +333,11 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  - {label}: вимкнено, немає ключа в keys.ini "
                          "(скопіюйте keys.example.ini у keys.ini і впишіть Account ID і "
                          "License Key, або задайте MAXMIND_ACCOUNT_ID і MAXMIND_LICENSE_KEY)")
+        elif name == SHODAN_WEB and settings.enabled(SHODAN) and settings.shodan_key:
+            lines.append(f"  - {label}: не потрібен, бо є ключ API")
+        elif name == SHODAN_WEB:
+            lines.append(f"  + {label}: увімкнено, не частіше ніж раз на "
+                         f"{settings.shodan_web_interval:g} с")
         elif name == SHODAN and not settings.shodan_key:
             lines.append(f"  - {label}: немає ключа (keys.ini, розділ [shodan] api_key, "
                          "або змінна SHODAN_API_KEY)")

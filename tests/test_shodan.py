@@ -80,5 +80,84 @@ class ShodanDecidesTest(unittest.TestCase):
         self.assertEqual(oblast.best.key, "UA-30")
 
 
+PAGE = """<html><body><table class="table">
+<tr><td>City</td><td><strong>Zaporizhzhia</strong></td></tr>
+<tr><td>Country</td><td><strong>Ukraine</strong></td></tr>
+<tr><td>Organization</td><td><strong>Gigabit-Online LLC</strong></td></tr>
+</table></body></html>"""
+PAGE_DIVS = """<div><label>City</label> <div class="v">Uman</div>
+<label>Country</label> <div class="v">Ukraine</div></div>"""
+
+
+def web(rules, **settings):
+    from ip_geo_locator.sources.shodan_web import ShodanWebSource
+    http = FakeHttp(rules)
+    return ShodanWebSource(make_settings(**settings), http, gazetteer()), http
+
+
+class ShodanWebTest(unittest.TestCase):
+    def setUp(self) -> None:
+        from ip_geo_locator.sources import shodan_web
+        patcher = mock.patch.object(shodan_web.time, "sleep")
+        self.sleep = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_parse_table_and_divs(self) -> None:
+        from ip_geo_locator.sources.shodan_web import parse_host_page
+        self.assertEqual(parse_host_page(PAGE)["city"], "Zaporizhzhia")
+        self.assertEqual(parse_host_page(PAGE)["organization"], "Gigabit-Online LLC")
+        self.assertEqual(parse_host_page(PAGE_DIVS)["city"], "Uman")
+
+    def test_city_from_page_and_cache(self) -> None:
+        src, http = web([("www.shodan.io/host/", PAGE.encode())])
+        result = src.lookup(LookupContext(IP))
+        self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
+        self.assertEqual(result.observations[0].oblast_code, "UA-23")
+        src.lookup(LookupContext(IP))
+        self.assertEqual(len(http.calls), 1)  # cached within the run
+
+    def test_requests_are_spaced(self) -> None:
+        src, _ = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_interval=10)
+        src.lookup(LookupContext("91.0.0.1"))
+        src.lookup(LookupContext("91.0.0.2"))
+        waited = sum(call.args[0] for call in self.sleep.call_args_list)
+        self.assertGreater(waited, 9)
+
+    def test_challenge_turns_the_source_off(self) -> None:
+        page = b"<html><title>Just a moment...</title>cf-challenge</html>"
+        src, http = web([("www.shodan.io/host/", page)])
+        first = src.lookup(LookupContext(IP))
+        self.assertIn("Shodan web недоступний", first.notes[0])
+        second = src.lookup(LookupContext("91.0.0.2"))
+        self.assertEqual(second.summary, "вимкнено")
+        self.assertEqual(len(http.calls), 1)  # no retries
+
+    def test_rate_limit_turns_the_source_off(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        src, _ = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+        result = src.lookup(LookupContext(IP))
+        self.assertIn("недоступний", result.notes[0])
+        self.assertIsNone(result.error)
+
+    def test_page_without_fields_turns_it_off(self) -> None:
+        src, _ = web([("www.shodan.io/host/", b"<html>new layout</html>")])
+        result = src.lookup(LookupContext(IP))
+        self.assertIn("не знайдено полів", result.notes[0])
+
+    def test_off_by_default_and_api_key_wins(self) -> None:
+        names = [s.__class__.__name__ for s in build_sources(make_settings(), FakeHttp(),
+                                                             gazetteer())]
+        self.assertNotIn("ShodanWebSource", names)
+        settings = make_settings(shodan_key="k")
+        settings.services.update(shodan=True, shodan_web=True)
+        names = [s.__class__.__name__ for s in build_sources(settings, FakeHttp(), gazetteer())]
+        self.assertIn("ShodanSource", names)
+        self.assertNotIn("ShodanWebSource", names)
+        settings = make_settings()
+        settings.services["shodan_web"] = True
+        names = [s.__class__.__name__ for s in build_sources(settings, FakeHttp(), gazetteer())]
+        self.assertIn("ShodanWebSource", names)
+
+
 if __name__ == "__main__":
     unittest.main()

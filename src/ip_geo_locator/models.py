@@ -16,6 +16,8 @@ RIPESTAT = "ripestat"
 IP2LOCATION = "ip2location"
 TRACEROUTE = "traceroute"
 SHODAN = "shodan"
+#: Service switch for reading the public shodan.io host page (votes as SHODAN).
+SHODAN_WEB = "shodan_web"
 #: The registry address of the network that owns a router on the path (declared, weak).
 TRACEROUTE_NET = "traceroute_net"
 
