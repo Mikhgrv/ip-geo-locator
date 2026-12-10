@@ -105,6 +105,33 @@ def app_dir() -> Path:
 LOCAL_CONFIG_NAME = "config.local.ini"
 
 
+LOCAL_TEMPLATE = """\
+# Ваші власні налаштування. Цей файл не зберігається в git, тож `git pull` його не чіпає.
+# Пишіть сюди лише ті ключі, які хочете змінити; решта береться з config.ini
+# (там описано кожен ключ). Розділи ті самі, що й у config.ini.
+#
+# Приклади (приберіть # на початку рядка, щоб увімкнути):
+#
+# [services]
+# timeout_seconds = 20
+# traceroute = ні
+#
+# [shodan]
+# decisive = ні
+#
+# [model]
+# small_place_factor = 2
+"""
+
+
+def ensure_local_config(config_path: Path) -> Path:
+    """Return config.local.ini next to ``config_path``, creating it from a template."""
+    local = Path(config_path).with_name(LOCAL_CONFIG_NAME)
+    if not local.exists():
+        local.write_text(LOCAL_TEMPLATE, encoding="utf-8")
+    return local
+
+
 def default_config_path() -> Path:
     """Path of config.ini next to the program."""
     return app_dir() / "config.ini"

@@ -9,7 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import ROOT
-from ip_geo_locator.config import ConfigError, describe_sources, load_settings
+from ip_geo_locator.config import (
+    ConfigError, describe_sources, ensure_local_config, load_settings,
+)
 
 
 class ConfigTest(unittest.TestCase):
@@ -43,6 +45,15 @@ class ConfigTest(unittest.TestCase):
             (Path(tmp) / "config.local.ini").write_text(
                 "[services]\ntimeout_seconds = 25\n", encoding="utf-8")
             self.assertEqual(load_settings(path).timeout_seconds, 25)
+
+    def test_local_template_is_valid_and_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, "[services]\ntimeout_seconds = 10\n")
+            local = ensure_local_config(path)
+            self.assertEqual(load_settings(path).timeout_seconds, 10)
+            local.write_text("[services]\ntimeout_seconds = 30\n", encoding="utf-8")
+            ensure_local_config(path)  # never overwrites
+            self.assertEqual(load_settings(path).timeout_seconds, 30)
 
     def test_bad_bool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

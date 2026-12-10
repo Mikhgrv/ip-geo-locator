@@ -19,7 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ip_geo_locator import __version__
 from ip_geo_locator.config import (
-    LOCAL_CONFIG_NAME, ConfigError, Settings, app_dir, default_config_path, describe_sources, load_settings,
+    LOCAL_CONFIG_NAME, ConfigError, Settings, app_dir, default_config_path, describe_sources,
+    ensure_local_config, load_settings,
 )
 from ip_geo_locator.models import IpResult
 
@@ -150,7 +151,7 @@ class App:
         self.open_csv_btn = ttk.Button(bottom, text="Відкрити result.csv",
                                        command=self.open_csv, state="disabled")
         self.open_csv_btn.pack(side="left", padx=6)
-        ttk.Button(bottom, text="Редагувати config.ini",
+        ttk.Button(bottom, text="Мої налаштування (config.local.ini)",
                    command=self.edit_config).pack(side="left")
 
         handler = QueueLogHandler(self.messages)
@@ -350,14 +351,16 @@ class App:
             open_path(self.csv_path)
 
     def edit_config(self) -> None:
-        """Open config.ini in the system editor."""
-        if not self.config_path.is_file():
-            self.error("Файл не знайдено", f"Немає файлу {self.config_path}")
-            return
+        """Open config.local.ini (created from a template) in the system editor.
+
+        config.ini belongs to the program and is updated by ``git pull``; personal
+        changes go to config.local.ini, which overrides it and is not in git.
+        """
         try:
-            open_path(self.config_path)
+            local = ensure_local_config(self.config_path)
+            open_path(local)
         except OSError as exc:
-            self.error("Помилка", f"Не вдалося відкрити config.ini: {exc}")
+            self.error("Помилка", f"Не вдалося відкрити {LOCAL_CONFIG_NAME}: {exc}")
 
 
 def main(argv: Optional[List[str]] = None) -> int:

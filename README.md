@@ -60,7 +60,7 @@ table is also printed to the console.
 GUI: double-click `ip_geo_locator_gui.pyw` (or `python ip_geo_locator_gui.pyw`).
 Choose the file with "Огляд…", press "Запустити". The window shows progress, the result
 table (click a column header to sort), a log, and buttons to open the results folder,
-`result.csv` and `config.ini`. The window does not freeze: processing runs in a
+`result.csv` and your own `config.local.ini` (created with hints if missing). The window does not freeze: processing runs in a
 background thread and can be stopped with "Зупинити". The last chosen file is remembered
 in `.gui_state.json`.
 
@@ -362,7 +362,7 @@ python ip_geo_locator.py examples/ips.txt --config other.ini   # необов'я
 Вікно: подвійний клік по `ip_geo_locator_gui.pyw` (або `python ip_geo_locator_gui.pyw`).
 Виберіть файл кнопкою «Огляд…» і натисніть «Запустити». У вікні видно прогрес, таблицю
 результатів (клік по заголовку колонки сортує), журнал і кнопки «Відкрити папку з
-результатами», «Відкрити result.csv», «Редагувати config.ini». Вікно не зависає: обробка
+результатами», «Відкрити result.csv», «Мої налаштування (config.local.ini)» (створює файл із підказками, якщо його ще немає). Вікно не зависає: обробка
 йде у фоновому потоці, її можна зупинити кнопкою «Зупинити». Останній вибраний файл
 запам'ятовується у `.gui_state.json`.
 
