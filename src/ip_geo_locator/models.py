@@ -15,6 +15,7 @@ FREEIPAPI = "freeipapi"
 RIPESTAT = "ripestat"
 IP2LOCATION = "ip2location"
 TRACEROUTE = "traceroute"
+SHODAN = "shodan"
 #: The registry address of the network that owns a router on the path (declared, weak).
 TRACEROUTE_NET = "traceroute_net"
 
@@ -32,6 +33,7 @@ SOURCE_LABELS = {
     RIPESTAT: "RIPEstat",
     IP2LOCATION: "IP2Location",
     TRACEROUTE: "traceroute",
+    SHODAN: "Shodan",
     TRACEROUTE_NET: "власник вузла",
 }
 

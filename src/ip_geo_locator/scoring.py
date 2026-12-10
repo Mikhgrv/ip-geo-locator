@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, TRACEROUTE, TRACEROUTE_NET,
+    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, SHODAN, TRACEROUTE, TRACEROUTE_NET,
     WHOIS as WHOIS_SRC, Candidate,
     LevelEstimate, Observation,
 )
@@ -43,8 +43,9 @@ REGISTRY_SOURCES = (GEOFEED_SRC, WHOIS_SRC, PTR, TRACEROUTE_NET)
 #: (the traceroute path).
 DECLARED_SOURCES = REGISTRY_SOURCES
 OBSERVED_SOURCES = (TRACEROUTE,)
-#: Sources that can tell that a database "Kyiv" is only a fallback.
-REGIONAL_SOURCES = DECLARED_SOURCES + OBSERVED_SOURCES
+#: Sources that can tell that a database "Kyiv" is only a fallback. Shodan's own
+#: (commercial) geolocation is independent of the free databases and the registry.
+REGIONAL_SOURCES = DECLARED_SOURCES + OBSERVED_SOURCES + (SHODAN,)
 #: Geofeed trust when it says Kyiv but whois or the observed path name another oblast:
 #: a geofeed with "Kyiv" for every prefix is often just the operator's default.
 GEOFEED_CONFLICT_FACTOR = 0.6
@@ -73,6 +74,7 @@ class ModelParams:
     correction_percent: float = 10.0
     city_count: int = 460
     small_place_factor: float = 1.5
+    shodan_decisive: bool = False
 
 
 @dataclass
@@ -103,7 +105,7 @@ def geofeed_conflict(observations: List[Observation]) -> Optional[Tuple[str, str
     feed = next((o.oblast_code for o in observations
                  if o.source == GEOFEED_SRC and o.oblast_code in kyiv), None)
     other = next((o.oblast_code for o in observations
-                  if o.source in (WHOIS_SRC, TRACEROUTE) and o.oblast_code
+                  if o.source in (WHOIS_SRC, TRACEROUTE, SHODAN) and o.oblast_code
                   and o.oblast_code not in kyiv), None)
     return (feed, other) if feed and other else None
 
@@ -276,10 +278,31 @@ def cities_within_oblasts(votes: List[Vote], oblast: LevelEstimate, gazetteer: G
     return result, max(0.0, 1.0 - sum(result.values()))
 
 
+def shodan_split(observations: List[Observation], gazetteer: Gazetteer
+                 ) -> Tuple[List[Observation], List[Observation]]:
+    """``(kept, overruled)`` when Shodan names an oblast and is set to decide.
+
+    Kept are Shodan and every source that agrees with its oblast (Kyiv city and
+    Kyiv oblast count as one area); the others are overruled.
+    """
+    shodan = next((o for o in observations if o.source == SHODAN and o.oblast_code), None)
+    if shodan is None:
+        return observations, []
+    kyiv = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
+    area = kyiv if shodan.oblast_code in kyiv else {shodan.oblast_code}
+    kept, overruled = [], []
+    for obs in observations:
+        code = obs.oblast_code or gazetteer.city_oblast(obs.city_key)
+        (kept if code is None or code in area else overruled).append(obs)
+    return kept, overruled
+
+
 def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelParams,
           mobile: bool = False, allowed_oblasts: Optional[Set[str]] = None
           ) -> Tuple[LevelEstimate, LevelEstimate, List[Dict[str, Any]]]:
     """Compute the oblast and city distributions for one address."""
+    if params.shodan_decisive:
+        observations = shodan_split(observations, gazetteer)[0]
     oblast_votes, city_votes, debug = effective_votes(observations, params, mobile)
 
     # Oblast level

@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, TRACEROUTE, WHOIS,
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, TRACEROUTE,
+    WHOIS,
 )
 
-SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION, TRACEROUTE)
-RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION,
+SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
+                 TRACEROUTE)
+RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
                        TRACEROUTE)
 #: Services that stay off unless config.ini switches them on.
 OFF_BY_DEFAULT: Tuple[str, ...] = ()
@@ -26,6 +28,7 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "whois_oblast": 0.85, "whois_city": 0.70,
     "ptr_oblast": 0.80, "ptr_city": 0.65,
     "maxmind_oblast": 0.70, "maxmind_city": 0.50,
+    "shodan_oblast": 0.90, "shodan_city": 0.80,
     "ip_api_oblast": 0.65, "ip_api_city": 0.45,
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
     "ip2location_oblast": 0.55, "ip2location_city": 0.40,
@@ -70,6 +73,8 @@ class Settings:
     maxmind_account_id: str = ""
     maxmind_license_key: str = ""
     maxmind_key_origin: str = ""
+    shodan_key: str = ""
+    shodan_decisive: bool = True
 
     def r(self, source: str, level: str) -> float:
         """Return the base reliability of ``source`` for ``level`` (oblast/city)."""
@@ -168,6 +173,22 @@ def _read_keys(config_dir: Path) -> Tuple[str, str, str]:
     return "", "", ""
 
 
+def _read_shodan_key(config_dir: Path) -> str:
+    """Shodan API key from SHODAN_API_KEY or keys.ini [shodan] api_key."""
+    key = os.environ.get("SHODAN_API_KEY", "").strip()
+    if key:
+        return key
+    keys_path = config_dir / "keys.ini"
+    if keys_path.is_file():
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read(keys_path, encoding="utf-8-sig")
+        except configparser.Error:
+            return ""
+        return parser.get("shodan", "api_key", fallback="").strip()
+    return ""
+
+
 def load_settings(config_path: Optional[Path] = None) -> Settings:
     """Load config.ini (and keys.ini next to it) and validate every value."""
     path = Path(config_path) if config_path else default_config_path()
@@ -214,6 +235,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
             raise ConfigError(f"[ip2location] file: файл не знайдено: {ip2l}")
         settings.ip2location_file = ip2l
 
+    settings.shodan_decisive = _bool(parser, "shodan", "decisive", True)
     settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
         or "Київ"
     settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,
@@ -254,6 +276,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
     settings.maxmind_account_id = account
     settings.maxmind_license_key = key
     settings.maxmind_key_origin = origin
+    settings.shodan_key = _read_shodan_key(config_dir)
     return settings
 
 
@@ -265,6 +288,7 @@ def describe_sources(settings: Settings) -> List[str]:
         GEOFEED: "geofeed",
         PTR: "PTR (зворотний DNS)",
         MAXMIND: "MaxMind",
+        SHODAN: "Shodan (місто, яке показує shodan.io)",
         IP_API: "ip-api.com",
         FREEIPAPI: "FreeIPAPI",
         IP2LOCATION: "IP2Location LITE (локальний файл)",
@@ -278,6 +302,9 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  - {label}: вимкнено, немає ключа в keys.ini "
                          "(скопіюйте keys.example.ini у keys.ini і впишіть Account ID і "
                          "License Key, або задайте MAXMIND_ACCOUNT_ID і MAXMIND_LICENSE_KEY)")
+        elif name == SHODAN and not settings.shodan_key:
+            lines.append(f"  - {label}: немає ключа (keys.ini, розділ [shodan] api_key, "
+                         "або змінна SHODAN_API_KEY)")
         elif name == IP2LOCATION and not settings.ip2location_file:
             lines.append(f"  - {label}: файл не задано ([ip2location] file)")
         elif name == GEOFEED and not settings.enabled(RIPESTAT):

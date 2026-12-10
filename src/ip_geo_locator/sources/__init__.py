@@ -7,7 +7,7 @@ from typing import List
 from ip_geo_locator.config import Settings
 from ip_geo_locator.http import HttpClient
 from ip_geo_locator.models import (
-    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, TRACEROUTE,
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, TRACEROUTE,
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.base import LookupContext, Source
@@ -18,6 +18,7 @@ from ip_geo_locator.sources.ip_api import IpApiSource
 from ip_geo_locator.sources.maxmind_web import MaxMindSource
 from ip_geo_locator.sources.ptr import PtrSource
 from ip_geo_locator.sources.ripestat import RipeStatSource
+from ip_geo_locator.sources.shodan import ShodanSource
 from ip_geo_locator.sources.traceroute import TracerouteSource
 from ip_geo_locator.sources.whois_text import WhoisTextSource
 
@@ -39,6 +40,8 @@ def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) ->
         sources.append(PtrSource(settings, http, gazetteer))
     if settings.enabled(MAXMIND) and settings.maxmind_license_key:
         sources.append(MaxMindSource(settings, http, gazetteer))
+    if settings.enabled(SHODAN) and settings.shodan_key:
+        sources.append(ShodanSource(settings, http, gazetteer))
     if settings.enabled(IP_API):
         sources.append(IpApiSource(settings, http, gazetteer))
     if settings.enabled(FREEIPAPI):

@@ -20,7 +20,7 @@ from ip_geo_locator.models import (
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.scoring import (
-    KYIV_CITY_CODE, KYIV_OBLAST_CODE, REGISTRY_SOURCES, ModelParams, score,
+    KYIV_CITY_CODE, KYIV_OBLAST_CODE, REGISTRY_SOURCES, ModelParams, score, shodan_split,
 )
 from ip_geo_locator.sources import LookupContext, Source, build_sources
 from ip_geo_locator.sources.territory import Territory
@@ -57,7 +57,7 @@ class Processor:
         self.sources = sources
         self.territory = territory
         self.params = ModelParams(settings.correction_percent, settings.city_count,
-                                  settings.small_place_factor)
+                                  settings.small_place_factor, settings.shodan_decisive)
 
     def process(self, entry: InputEntry) -> IpResult:
         """Return the result row for one input entry."""
@@ -95,9 +95,22 @@ class Processor:
         result.oblast, result.city, result.effective = score(
             result.observations, self.gazetteer, self.params, mobile=mobile,
             allowed_oblasts=allowed)
-        disagreement = disagreement_note(result, self.gazetteer)
-        if disagreement:
-            result.notes.append(disagreement)
+        overruled = shodan_split(result.observations, self.gazetteer)[1] \
+            if self.params.shodan_decisive else []
+        if overruled:
+            groups: Dict[str, List[str]] = {}
+            for obs in overruled:
+                name = self.gazetteer.region_name(
+                    obs.oblast_code or self.gazetteer.city_oblast(obs.city_key))
+                label = SOURCE_LABELS.get(obs.source, obs.source)
+                if label not in groups.setdefault(name, []):
+                    groups[name].append(label)
+            others = "; ".join(f"{k} — {', '.join(v)}" for k, v in groups.items())
+            result.notes.append(f"вирішує Shodan; інші джерела: {others}")
+        else:
+            disagreement = disagreement_note(result, self.gazetteer)
+            if disagreement:
+                result.notes.append(disagreement)
         if not result.observations:
             result.notes.append("жодне джерело не вказало область чи місто")
         best_obl, best_city = result.oblast.best, result.city.best

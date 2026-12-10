@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import json
 import logging
 import socket
@@ -97,7 +98,7 @@ class HttpClient:
             token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode("utf-8")).decode("ascii")
             headers["Authorization"] = "Basic " + token
         request = urllib.request.Request(url, headers=headers, method="GET")
-        LOG.debug("GET %s", url)
+        LOG.debug("GET %s", re.sub(r"([?&]key=)[^&]+", r"\1***", url))
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as resp:
                 limit = max_bytes + 1 if max_bytes else -1
