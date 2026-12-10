@@ -196,6 +196,7 @@ class TracerouteSource(Source):
     """Runs one trace per address; gives a distance constraint and a modest vote."""
 
     name = TRACEROUTE
+    can_give_up = False
 
     def __init__(self, *args, runner: Optional[Runner] = None,
                  command: Optional[List[str]] = None, **kwargs) -> None:

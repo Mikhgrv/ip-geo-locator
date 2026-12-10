@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import List
 
 from ip_geo_locator.config import Settings
 from ip_geo_locator.http import HttpClient
 from ip_geo_locator.models import (
-    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, SHODAN_WEB, TRACEROUTE,
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, SHODAN_WEB, SYPEX,
+    TRACEROUTE, WHOIS,
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.base import LookupContext, Source
@@ -20,10 +22,13 @@ from ip_geo_locator.sources.ptr import PtrSource
 from ip_geo_locator.sources.ripestat import RipeStatSource
 from ip_geo_locator.sources.shodan import ShodanSource
 from ip_geo_locator.sources.shodan_web import ShodanWebSource
+from ip_geo_locator.sources.sypex import SypexError, SypexSource
 from ip_geo_locator.sources.traceroute import TracerouteSource
 from ip_geo_locator.sources.whois_text import WhoisTextSource
 
 __all__ = ["LookupContext", "Source", "build_sources"]
+
+LOG = logging.getLogger(__name__)
 
 
 def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) -> List[Source]:
@@ -34,7 +39,8 @@ def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) ->
     sources: List[Source] = []
     if settings.enabled(RIPESTAT):
         sources.append(RipeStatSource(settings, http, gazetteer))
-        sources.append(WhoisTextSource(settings, http, gazetteer))
+        if settings.enabled(WHOIS):
+            sources.append(WhoisTextSource(settings, http, gazetteer))
         if settings.enabled(GEOFEED):
             sources.append(GeofeedSource(settings, http, gazetteer))
     if settings.enabled(PTR):
@@ -51,6 +57,11 @@ def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) ->
         sources.append(FreeIpApiSource(settings, http, gazetteer))
     if settings.enabled(IP2LOCATION) and settings.ip2location_file:
         sources.append(Ip2LocationSource(settings, http, gazetteer))
+    if settings.enabled(SYPEX) and settings.sypex_file:
+        try:
+            sources.append(SypexSource(settings, http, gazetteer))
+        except (SypexError, OSError) as exc:
+            LOG.warning("Sypex Geo: файл %s не прочитано: %s", settings.sypex_file, exc)
     if settings.enabled(TRACEROUTE):
         sources.append(TracerouteSource(settings, http, gazetteer))
     return sources

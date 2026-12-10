@@ -281,6 +281,22 @@ resolve ("Temporary failure in name resolution"). Then the program asks DNS-over
 to it directly; TLS still checks the certificate for the real host name. The Sources
 column then says «(через DoH)». `[geofeed] doh = ні` turns this off.
 
+### Sypex Geo, switching sources off, failing services
+
+**Sypex Geo City** is an optional offline database. Download "Sypex Geo City, UTF-8" from
+https://sypexgeo.net/en/download/ (free, BSD license), unzip `SxGeoCity.dat` and set
+`[sypex] file` (in config.local.ini). It votes like the other geo databases (0.55 / 0.40);
+Russian Crimea answers are mapped to АР Крим / Севастополь.
+
+**Every source has a switch** in `[services]`: `ripestat`, `whois`, `geofeed`, `ptr`,
+`maxmind`, `shodan`, `shodan_web`, `ip_api`, `freeipapi`, `ip2location`, `sypex`,
+`traceroute` (`так` / `ні`). Put them in config.local.ini, e.g. `freeipapi = ні` for a
+list of Crimean addresses. The settings block at the start of a run shows each one.
+
+**A failing service is dropped for the run** after `[services] give_up_after` (default 5)
+timeouts / connection errors / HTTP 5xx in a row (0 = never). A geofeed host that times out
+or is unreachable once is not asked again in that run.
+
 ### Output columns and example
 
 | Column | Meaning |
@@ -613,6 +629,22 @@ Geofeed кримських мереж часто лежить на домена�
 (`[geofeed] doh_url`, типово `https://dns.google/resolve`) і з'єднується з нею напряму;
 сертифікат при цьому перевіряється для справжнього імені сервера. У колонці «Джерела»
 з'явиться «(через DoH)». `[geofeed] doh = ні` вимикає це.
+
+### Sypex Geo, вимикання джерел, сервіси, що не відповідають
+
+**Sypex Geo City** — необов'язкова офлайн-база. Завантажте «Sypex Geo City, UTF-8» з
+https://sypexgeo.net/en/download/ (безкоштовно, ліцензія BSD), розпакуйте `SxGeoCity.dat` і
+вкажіть `[sypex] file` (у config.local.ini). Голосує як інші геобази (0,55 / 0,40);
+«російський» Крим зараховується як АР Крим / Севастополь.
+
+**Кожне джерело має вимикач** у `[services]`: `ripestat`, `whois`, `geofeed`, `ptr`,
+`maxmind`, `shodan`, `shodan_web`, `ip_api`, `freeipapi`, `ip2location`, `sypex`,
+`traceroute` (`так` / `ні`). Пишіть їх у config.local.ini, наприклад `freeipapi = ні` для
+списку кримських адрес. Блок налаштувань на початку запуску показує стан кожного.
+
+**Сервіс, що не відповідає, вимикається до кінця запуску** після `[services] give_up_after`
+(типово 5) таймаутів / помилок з'єднання / HTTP 5xx поспіль (0 — ніколи). Сервер geofeed,
+що один раз не відповів або недосяжний, у цьому запуску більше не питається.
 
 ### Колонки таблиці й приклад
 

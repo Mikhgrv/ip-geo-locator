@@ -16,13 +16,14 @@ RIPESTAT = "ripestat"
 IP2LOCATION = "ip2location"
 TRACEROUTE = "traceroute"
 SHODAN = "shodan"
+SYPEX = "sypex"
 #: Service switch for reading the public shodan.io host page (votes as SHODAN).
 SHODAN_WEB = "shodan_web"
 #: The registry address of the network that owns a router on the path (declared, weak).
 TRACEROUTE_NET = "traceroute_net"
 
 #: Commercial geolocation services that partly share their input data.
-GEO_SERVICES = (MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
+GEO_SERVICES = (MAXMIND, IP_API, FREEIPAPI, IP2LOCATION, SYPEX)
 
 #: Human readable labels used in the "Sources" column.
 SOURCE_LABELS = {
@@ -34,6 +35,7 @@ SOURCE_LABELS = {
     FREEIPAPI: "FreeIPAPI",
     RIPESTAT: "RIPEstat",
     IP2LOCATION: "IP2Location",
+    SYPEX: "Sypex Geo",
     TRACEROUTE: "traceroute",
     SHODAN: "Shodan",
     TRACEROUTE_NET: "власник вузла",

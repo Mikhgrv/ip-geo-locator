@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Union
 
 from ip_geo_locator import doh
-from ip_geo_locator.http import HttpError, is_dns_failure
+from ip_geo_locator.http import NETWORK, TIMEOUT, HttpError, is_dns_failure
 from ip_geo_locator.models import GEOFEED, SourceResult
 from ip_geo_locator.sources.base import LookupContext, Source
 
@@ -79,11 +79,14 @@ class GeofeedSource(Source):
     """Downloads each geofeed at most once per run (kept on this instance only)."""
 
     name = GEOFEED
+    can_give_up = False
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._feeds: Dict[str, Union[List[GeofeedEntry], HttpError]] = {}
         self._via_doh: Dict[str, str] = {}
+        #: hosts that could not be reached in this run: one failure is enough
+        self._dead_hosts: Dict[str, HttpError] = {}
 
     def _load(self, url: str) -> List[GeofeedEntry]:
         cached = self._feeds.get(url)
@@ -101,6 +104,19 @@ class GeofeedSource(Source):
         return entries
 
     def _download(self, url: str) -> bytes:
+        """The geofeed file; a host that failed once in this run is not asked again."""
+        host = doh.host_of(url) or url
+        dead = self._dead_hosts.get(host)
+        if dead is not None:
+            raise HttpError(dead.kind, f"{dead} (сервер уже не відповів у цьому запуску)")
+        try:
+            return self._fetch(url)
+        except HttpError as exc:
+            if exc.kind in (TIMEOUT, NETWORK):
+                self._dead_hosts[host] = exc
+            raise
+
+    def _fetch(self, url: str) -> bytes:
         """The geofeed file; when the local DNS fails, ask DNS-over-HTTPS once."""
         try:
             return self.http.get(url, max_bytes=MAX_BYTES).body

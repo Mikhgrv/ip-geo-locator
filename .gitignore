@@ -11,3 +11,7 @@ build/
 IP2LOCATION-LITE-*
 *.BIN
 config.local.ini
+
+# downloaded geo databases (not shipped)
+SxGeoCity*.dat
+IP2LOCATION-LITE-*.CSV

@@ -11,13 +11,13 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
     FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, SHODAN_WEB,
-    TRACEROUTE, WHOIS,
+    SYPEX, TRACEROUTE, WHOIS,
 )
 
-SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, SHODAN, SHODAN_WEB, IP_API, FREEIPAPI,
-                 IP2LOCATION, TRACEROUTE)
+SERVICE_NAMES = (RIPESTAT, WHOIS, GEOFEED, PTR, MAXMIND, SHODAN, SHODAN_WEB, IP_API, FREEIPAPI,
+                 IP2LOCATION, SYPEX, TRACEROUTE)
 RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
-                       TRACEROUTE)
+                       SYPEX, TRACEROUTE)
 #: Services that stay off unless config.ini switches them on.
 OFF_BY_DEFAULT: Tuple[str, ...] = (SHODAN_WEB,)
 OUTPUT_FORMATS = ("csv", "txt", "json")
@@ -32,6 +32,7 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "ip_api_oblast": 0.65, "ip_api_city": 0.45,
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
     "ip2location_oblast": 0.55, "ip2location_city": 0.40,
+    "sypex_oblast": 0.55, "sypex_city": 0.40,
     "traceroute_oblast": 0.75, "traceroute_city": 0.55,
 }
 
@@ -55,6 +56,8 @@ class Settings:
     timeout_seconds: float = 10.0
     territory_file: Optional[Path] = None
     ip2location_file: Optional[Path] = None
+    sypex_file: Optional[Path] = None
+    give_up_after: int = 5
     traceroute_vantage: str = "Київ"
     traceroute_max_hops: int = 20
     traceroute_timeout: float = 30.0
@@ -118,6 +121,11 @@ LOCAL_TEMPLATE = """\
 # [services]
 # timeout_seconds = 20
 # traceroute = ні
+# freeipapi = ні
+# give_up_after = 3
+#
+# [sypex]
+# file = /шлях/до/SxGeoCity.dat
 #
 # [shodan]
 # decisive = ні
@@ -265,6 +273,17 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
             raise ConfigError(f"[ip2location] file: файл не знайдено: {ip2l}")
         settings.ip2location_file = ip2l
 
+    sypex_raw = parser.get("sypex", "file", fallback="").strip()
+    if sypex_raw:
+        sypex = Path(sypex_raw).expanduser()
+        if not sypex.is_absolute():
+            sypex = config_dir / sypex
+        if not sypex.is_file():
+            raise ConfigError(f"[sypex] file: файл не знайдено: {sypex}")
+        settings.sypex_file = sypex
+    settings.give_up_after = int(_number(parser, "services", "give_up_after", 5, 0, 1000,
+                                          integer=True))
+
     settings.shodan_decisive = _bool(parser, "shodan", "decisive", True)
     settings.geofeed_doh = _bool(parser, "geofeed", "doh", True)
     if parser.has_option("geofeed", "doh_url"):
@@ -330,12 +349,14 @@ def describe_sources(settings: Settings) -> List[str]:
         IP_API: "ip-api.com",
         FREEIPAPI: "FreeIPAPI",
         IP2LOCATION: "IP2Location LITE (локальний файл)",
+        SYPEX: "Sypex Geo City (локальний файл)",
+        WHOIS: "whois (адреса й місто з реєстру)",
         TRACEROUTE: "traceroute (з цього комп'ютера)",
     }
     for name in SERVICE_NAMES:
         label = labels[name]
         if not settings.enabled(name):
-            lines.append(f"  - {label}: вимкнено в config.ini")
+            lines.append(f"  - {label}: вимкнено ([services] {name} = ні)")
         elif name == MAXMIND and not settings.maxmind_license_key:
             lines.append(f"  - {label}: вимкнено, немає ключа в keys.ini "
                          "(скопіюйте keys.example.ini у keys.ini і впишіть Account ID і "
@@ -350,6 +371,10 @@ def describe_sources(settings: Settings) -> List[str]:
                          "або змінна SHODAN_API_KEY)")
         elif name == IP2LOCATION and not settings.ip2location_file:
             lines.append(f"  - {label}: файл не задано ([ip2location] file)")
+        elif name == SYPEX and not settings.sypex_file:
+            lines.append(f"  - {label}: файл не задано ([sypex] file)")
+        elif name == WHOIS and not settings.enabled(RIPESTAT):
+            lines.append(f"  - {label}: вимкнено, бо потрібен RIPEstat")
         elif name == GEOFEED and not settings.enabled(RIPESTAT):
             lines.append(f"  - {label}: вимкнено, бо потрібен RIPEstat")
         elif name == TRACEROUTE:
@@ -364,9 +389,6 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  + {label}: увімкнено (ключ: {settings.maxmind_key_origin})")
         else:
             lines.append(f"  + {label}: увімкнено")
-    whois_on = settings.enabled(RIPESTAT)
-    lines.append("  + whois-текст: увімкнено" if whois_on
-                 else "  - whois-текст: вимкнено, бо потрібен RIPEstat")
     if settings.territory_file:
         lines.append(f"  + територія операторів: {settings.territory_file.name}")
     else:

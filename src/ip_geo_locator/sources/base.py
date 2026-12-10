@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
 from ip_geo_locator.config import Settings
-from ip_geo_locator.http import HttpClient, HttpError
+from ip_geo_locator.http import HTTP, NETWORK, TIMEOUT, HttpClient, HttpError
 from ip_geo_locator.models import SOURCE_LABELS, Observation, SourceResult
 from ip_geo_locator.places import Gazetteer
 
@@ -34,11 +34,16 @@ class Source:
     """
 
     name = "base"
+    #: Stop asking this service for the rest of the run after ``give_up_after``
+    #: network failures in a row (timeouts, no connection, HTTP 5xx).
+    can_give_up = True
 
     def __init__(self, settings: Settings, http: HttpClient, gazetteer: Gazetteer) -> None:
         self.settings = settings
         self.http = http
         self.gazetteer = gazetteer
+        self._failures_in_row = 0
+        self._given_up = False
 
     @property
     def label(self) -> str:
@@ -48,8 +53,12 @@ class Source:
     def lookup(self, ctx: LookupContext) -> SourceResult:
         """Query the source for ``ctx.ip``; errors become notes, never exceptions."""
         result = SourceResult(source=self.name)
+        if self._given_up:
+            result.summary = "пропущено"
+            return result
         try:
             self._lookup(ctx, result)
+            self._failures_in_row = 0
         except HttpError as exc:
             text = self.describe_error(exc)
             LOG.warning("%s: %s: %s (%s)", self.label, ctx.ip, text, exc)
@@ -57,6 +66,7 @@ class Source:
             result.error_kind = exc.kind
             result.summary = "помилка"
             result.notes.append(f"{self.label}: {text}")
+            self._count_failure(exc, result)
         except Exception as exc:  # noqa: BLE001 - a broken source must not stop the run
             LOG.exception("%s: unexpected error for %s", self.label, ctx.ip)
             result.error = f"внутрішня помилка ({exc.__class__.__name__})"
@@ -66,6 +76,21 @@ class Source:
 
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         raise NotImplementedError
+
+    def _count_failure(self, exc: HttpError, result: SourceResult) -> None:
+        limit = self.settings.give_up_after
+        if not self.can_give_up or limit <= 0:
+            return
+        if exc.kind not in (TIMEOUT, NETWORK) and not (exc.kind == HTTP and (exc.status or 0) >= 500):
+            self._failures_in_row = 0
+            return
+        self._failures_in_row += 1
+        if self._failures_in_row >= limit:
+            self._given_up = True
+            note = (f"{self.label}: {limit} помилок поспіль, до кінця запуску не "
+                    "використовується")
+            LOG.warning(note)
+            result.notes.append(note)
 
     def describe_error(self, exc: HttpError) -> str:
         """Ukrainian description of an HTTP error; sources may refine it."""

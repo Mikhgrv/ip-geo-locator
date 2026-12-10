@@ -77,7 +77,8 @@ def make_settings(**overrides: Any) -> Settings:
     settings = Settings(base_dir=ROOT, config_path=ROOT / "config.ini",
                         data_dir=ROOT / "data")
     settings.services = {k: True for k in
-                         ("ripestat", "geofeed", "ptr", "maxmind", "ip_api", "freeipapi")}
+                         ("ripestat", "whois", "geofeed", "ptr", "maxmind", "ip_api",
+                          "freeipapi")}
     settings.mobile_asns = {64501}
     settings.maxmind_account_id = "123"
     settings.maxmind_license_key = "secret"

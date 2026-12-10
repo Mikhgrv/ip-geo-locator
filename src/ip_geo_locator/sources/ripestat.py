@@ -166,6 +166,7 @@ class RipeStatSource(Source):
     """Queries network-info, as-overview and whois (for the IP and for the ASN)."""
 
     name = RIPESTAT
+    can_give_up = False
 
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         raw: Dict[str, Any] = {}

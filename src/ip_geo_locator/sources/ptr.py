@@ -22,6 +22,7 @@ class PtrSource(Source):
     """Runs ``gethostbyaddr`` in a worker thread so a slow resolver cannot block."""
 
     name = PTR
+    can_give_up = False
 
     def __init__(self, *args, resolver: Optional[Resolver] = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
