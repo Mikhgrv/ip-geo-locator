@@ -182,6 +182,17 @@ def write_txt(path: Path, rows: List[Dict[str, str]], summary: Dict[str, Any],
     Path(path).write_text(text + "\n", encoding="utf-8")
 
 
+SHORT_COLUMNS = ["IP", "Провайдер", "Область", "Імовірність області, %", "Місто",
+                 "Імовірність міста, %"]
+SHORT_NAME = "result_short.txt"
+
+
+def write_short(path: Path, rows: List[Dict[str, str]]) -> None:
+    """Only IP, provider, oblast and city with their percentages, aligned."""
+    text = format_table(rows, SHORT_COLUMNS, CONSOLE_HEADERS, max_width=40)
+    Path(path).write_text(text + "\n", encoding="utf-8")
+
+
 def result_to_json(result: IpResult, row: Dict[str, str]) -> Dict[str, Any]:
     """Full data of one address."""
     def level(est: Any) -> Dict[str, Any]:
@@ -253,6 +264,9 @@ def write_reports(outcome: "RunOutcome", settings: Settings, gazetteer: Gazettee
         files["txt"] = out_dir / "result.txt"
         header = f"ip-geo-locator {__version__}, запуск {outcome.started}"
         write_txt(files["txt"], rows, outcome.summary, header)
+    if "short" in settings.formats:
+        files["short"] = out_dir / SHORT_NAME
+        write_short(files["short"], rows)
     if "json" in settings.formats:
         files["json"] = out_dir / "result.json"
         write_json(files["json"], outcome, rows, settings)

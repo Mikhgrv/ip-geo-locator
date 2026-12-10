@@ -54,7 +54,7 @@ The only required argument is the path to the file with IP addresses. Everything
 set in `config.ini` (every key has a Ukrainian comment). On start the program lists which
 sources are on and which are off and why (e.g. "MaxMind: no key in keys.ini").
 
-Results go to `results/<date-time>/`: `result.csv`, `result.txt`, `result.json`. A short
+Results go to `results/<date-time>/`: `result.csv`, `result.txt`, `result.json` and `result_short.txt` (only IP, provider, oblast, city and their percentages). A short
 table is also printed to the console.
 
 GUI: double-click `ip_geo_locator_gui.pyw` (or `python ip_geo_locator_gui.pyw`).
@@ -403,7 +403,7 @@ python ip_geo_locator.py examples/ips.txt --config other.ini   # необов'я
 (біля кожного параметра є коментар українською). При старті програма виводить, які
 джерела увімкнені, а які ні й чому (наприклад, «MaxMind: немає ключа в keys.ini»).
 
-Результати записуються в `results/<дата-час>/`: `result.csv`, `result.txt`, `result.json`.
+Результати записуються в `results/<дата-час>/`: `result.csv`, `result.txt`, `result.json` і `result_short.txt` (лише IP, провайдер, область, місто й відсотки).
 Коротка таблиця також виводиться в консоль.
 
 Вікно: подвійний клік по `ip_geo_locator_gui.pyw` (або `python ip_geo_locator_gui.pyw`).

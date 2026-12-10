@@ -20,7 +20,7 @@ RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, 
                        SYPEX, TRACEROUTE)
 #: Services that stay off unless config.ini switches them on.
 OFF_BY_DEFAULT: Tuple[str, ...] = (SHODAN_WEB,)
-OUTPUT_FORMATS = ("csv", "txt", "json")
+OUTPUT_FORMATS = ("csv", "txt", "json", "short")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
 DEFAULT_RELIABILITY: Dict[str, float] = {
@@ -116,8 +116,31 @@ LOCAL_TEMPLATE = """\
 # Пишіть сюди лише ті ключі, які хочете змінити; решта береться з config.ini
 # (там описано кожен ключ). Розділи ті самі, що й у config.ini.
 #
-# Приклади (приберіть # на початку рядка, щоб увімкнути):
+# Приклади (приберіть # на початку рядка, щоб увімкнути). Розділ [services] має
+# бути у файлі лише один раз: якщо берете готовий набір нижче, не дублюйте його.
 #
+# --- Готовий набір: адреси України (усе ввімкнено, як у config.ini) ---
+# [services]
+# ripestat = так
+# whois = так
+# geofeed = так
+# ptr = так
+# maxmind = так
+# ip_api = так
+# freeipapi = так
+# sypex = так
+# traceroute = так
+#
+# --- Готовий набір: РФ і окуповані території (Крим, Севастополь) ---
+# Сервери geofeed там з України недосяжні, FreeIPAPI майже завжди не відповідає,
+# traceroute іде через РФ і про область нічого не скаже. Працюють геобази.
+# [services]
+# geofeed = ні
+# freeipapi = ні
+# traceroute = ні
+# give_up_after = 3
+#
+# --- Окремі ключі ---
 # [services]
 # timeout_seconds = 20
 # traceroute = ні
@@ -313,10 +336,10 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
 
     out_dir = Path(parser.get("output", "dir", fallback="results").strip() or "results")
     settings.output_dir = out_dir if out_dir.is_absolute() else config_dir / out_dir
-    formats = [f.lower() for f in _list(parser.get("output", "formats", fallback="csv,txt,json"))]
+    formats = [f.lower() for f in _list(parser.get("output", "formats", fallback="csv,txt,json,short"))]
     for fmt in formats:
         if fmt not in OUTPUT_FORMATS:
-            raise ConfigError(f"[output] formats: невідомий формат «{fmt}» (можна: csv, txt, json)")
+            raise ConfigError(f"[output] formats: невідомий формат «{fmt}» (можна: csv, txt, json, short)")
     settings.formats = formats or list(OUTPUT_FORMATS)
     delimiter = parser.get("output", "csv_delimiter", fallback=";").strip() or ";"
     if delimiter not in (";", ",", "\\t", "tab"):

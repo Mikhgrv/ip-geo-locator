@@ -86,6 +86,7 @@ class App:
         self.worker: Optional[threading.Thread] = None
         self.output_dir: Optional[Path] = None
         self.csv_path: Optional[Path] = None
+        self.short_path: Optional[Path] = None
         self.sort_desc: Dict[str, bool] = {}
         self.closing = False
         self.gazetteer: Any = None
@@ -151,6 +152,9 @@ class App:
         self.open_csv_btn = ttk.Button(bottom, text="Відкрити result.csv",
                                        command=self.open_csv, state="disabled")
         self.open_csv_btn.pack(side="left", padx=6)
+        self.open_short_btn = ttk.Button(bottom, text="Відкрити коротку таблицю",
+                                         command=self.open_short, state="disabled")
+        self.open_short_btn.pack(side="left", padx=(0, 6))
         ttk.Button(bottom, text="Мої налаштування (config.local.ini)",
                    command=self.edit_config).pack(side="left")
 
@@ -314,6 +318,9 @@ class App:
         self.open_dir_btn.configure(state="normal")
         if self.csv_path:
             self.open_csv_btn.configure(state="normal")
+        self.short_path = outcome.files.get("short")
+        if self.short_path:
+            self.open_short_btn.configure(state="normal")
         for warning in outcome.warnings:
             self.write_log("Увага: " + warning)
         for line in summary_lines(outcome.summary):
@@ -349,6 +356,11 @@ class App:
         """Open result.csv in the default program (usually Excel)."""
         if self.csv_path and self.csv_path.exists():
             open_path(self.csv_path)
+
+    def open_short(self) -> None:
+        """Open result_short.txt (IP, provider, oblast, city) in the text editor."""
+        if self.short_path and self.short_path.exists():
+            open_path(self.short_path)
 
     def edit_config(self) -> None:
         """Open config.local.ini (created from a template) in the system editor.
