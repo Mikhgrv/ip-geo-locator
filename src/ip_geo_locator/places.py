@@ -22,6 +22,25 @@ _SUFFIX_WORDS = {
 }
 _TOKEN_RE = re.compile(r"[^0-9a-zа-яіїєґё]+")
 _PAREN_RE = re.compile(r"\([^)]*\)")
+_SEGMENT_RE = re.compile(r"[,;|\n]+")
+
+#: Words around a name that mean it is a street, not a settlement ("Kyivska str").
+_STREET_WORDS = {
+    "str", "street", "st", "vul", "vulytsia", "vulitsa", "ulitsa", "ul", "ave", "avenue",
+    "prosp", "prospekt", "prospect", "blvd", "boulevard", "bulvar", "lane", "provulok",
+    "pr", "road", "rd", "shose", "shosse", "plosha", "square", "sq",
+    "вул", "вулиця", "улица", "пров", "провулок", "просп", "проспект", "бульв", "бульвар",
+    "шосе", "пл", "площа",
+}
+#: Words before a name that mean it is part of a person's name ("Lesi Ukrainky").
+_NAME_WORDS = {"lesi", "lesya", "lesia", "лесі", "леси", "леся"}
+#: Endings that ISPs glue to a place name in host names and netnames ("boyarkanet").
+_GLUED_SUFFIXES = (
+    "telecom", "online", "media", "cable", "link", "plus", "nett", "net", "tel", "com",
+    "isp", "lan", "tv", "ua",
+)
+#: Minimal length of a place name that may be found glued to such an ending.
+MIN_GLUED_LEN = 5
 
 _UK_TRANSLIT = {
     "а": "a", "б": "b", "в": "v", "г": "h", "ґ": "g", "д": "d", "е": "e", "є": "ie",
@@ -220,30 +239,58 @@ class Gazetteer:
         """Find whole-token mentions of settlements and oblasts in free text.
 
         Single-token aliases shorter than :data:`MIN_TOKEN_LEN` are ignored to
-        avoid false positives on short tokens.
+        avoid false positives on short tokens. A name next to a street word
+        ("Kyivska str") or after a first name ("Lesi Ukrainky") is skipped. A
+        name glued to digits or a typical ISP ending ("boyarkanet",
+        "ukrainka2") is also found.
         """
-        tokens = [t for t in normalize(text).split() if not t.isdigit()]
         matches: List[TextMatch] = []
-        seen = set()
+        seen: set = set()
+        for segment in _SEGMENT_RE.split(text or ""):
+            self._scan(normalize(segment).split(), matches, seen)
+        return matches
+
+    def _scan(self, tokens: List[str], matches: List[TextMatch], seen: set) -> None:
+        """Scan one comma-separated part of a text (street context stays inside it)."""
         i = 0
         while i < len(tokens):
-            matched = False
+            step = 1
+            if tokens[i].isdigit():
+                i += 1
+                continue
             for size in range(min(self._max_words, len(tokens) - i), 0, -1):
                 phrase = " ".join(tokens[i:i + size])
-                if len(phrase.replace(" ", "")) < MIN_TOKEN_LEN:
+                if any(t.isdigit() for t in tokens[i:i + size]) \
+                        or len(phrase.replace(" ", "")) < MIN_TOKEN_LEN:
                     continue
                 hit = self._match_phrase(phrase)
+                if hit is None and size == 1:
+                    hit = self._match_glued(phrase)
                 if hit is None:
                     continue
+                step = size
+                before = tokens[i - 1] if i > 0 else ""
+                after = tokens[i + size] if i + size < len(tokens) else ""
+                if before in _STREET_WORDS or after in _STREET_WORDS \
+                        or before in _NAME_WORDS:
+                    break
                 if (hit.kind, hit.key) not in seen:
                     seen.add((hit.kind, hit.key))
                     matches.append(hit)
-                i += size
-                matched = True
                 break
-            if not matched:
-                i += 1
-        return matches
+            i += step
+
+    def _match_glued(self, token: str) -> Optional[TextMatch]:
+        """Match ``boyarkanet`` / ``ukrainka2`` style tokens (city names only)."""
+        stem = token.rstrip("0123456789")
+        candidates = [stem]
+        for suffix in _GLUED_SUFFIXES:
+            if stem.endswith(suffix):
+                candidates.append(stem[:-len(suffix)].rstrip("0123456789"))
+        for base in candidates:
+            if base != token and len(base) >= MIN_GLUED_LEN and base in self._city_alias:
+                return TextMatch("city", self._city_alias[base], token)
+        return None
 
     def _match_phrase(self, phrase: str) -> Optional[TextMatch]:
         if phrase in self._city_alias:

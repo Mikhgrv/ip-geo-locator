@@ -88,6 +88,21 @@ class TextSearchTest(unittest.TestCase):
         self.assertEqual(g.find_in_text("ua men ser kyi chn net"), [])
         self.assertEqual(g.find_in_text("broadband customers static pool"), [])
 
+    def test_glued_names(self) -> None:
+        g = gazetteer()
+        self.assertEqual([m.key for m in g.find_in_text("h1.boyarkanet.com.ua")], ["boiarka"])
+        self.assertEqual([m.key for m in g.find_in_text("UA-UKRAINKA2-NET")], ["ukrainka"])
+        self.assertEqual(g.find_in_text("kievnet"), [])  # too short to unglue
+
+    def test_street_and_person_names_skipped(self) -> None:
+        g = gazetteer()
+        self.assertEqual([m.key for m in g.find_in_text("01001 Kyiv, Lesi Ukrainky blvd 26")],
+                         ["kyiv"])
+        self.assertEqual([m.key for m in g.find_in_text("Kyivska str 5, Brovary")],
+                         ["brovary"])
+        found = g.find_in_text("08720, Kyivska obl., m. Ukrainka, vul. Pershotravneva 1")
+        self.assertEqual([m.key for m in found], ["UA-32", "ukrainka"])
+
     def test_region_mention(self) -> None:
         found = gazetteer().find_in_text("Kharkivska oblast")
         self.assertEqual((found[0].kind, found[0].key), ("oblast", "UA-63"))
