@@ -6,7 +6,10 @@ import ipaddress
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 
-from ip_geo_locator.http import HttpError, BAD_DATA
+import logging
+import time
+
+from ip_geo_locator.http import BAD_DATA, NETWORK, TIMEOUT, HttpError
 from ip_geo_locator.models import RIPESTAT, SourceResult
 from ip_geo_locator.sources.base import LookupContext, Source
 
@@ -15,6 +18,10 @@ ORG_URL = "https://rest.db.ripe.net/ripe/organisation/{handle}.json"
 SEARCH_URL = "https://rest.db.ripe.net/search.json"
 SOURCE_APP = "ip-geo-locator"
 SUBALLOCATION = "субвиділення"
+#: Pause before the single retry of a call that timed out (seconds).
+RETRY_PAUSE = 1.0
+
+LOG = logging.getLogger(__name__)
 
 
 def ripestat_url(call: str, resource: str) -> str:
@@ -163,7 +170,25 @@ class RipeStatSource(Source):
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         raw: Dict[str, Any] = {}
         result.raw = raw
-        net_info = _data(self.http.get_json(ripestat_url("network-info", ctx.ip)))
+        failed: List[HttpError] = []
+
+        def call(name: str, resource: str) -> Dict[str, Any]:
+            """One RIPEstat call with one retry; a failure only empties its part."""
+            for attempt in (1, 2):
+                try:
+                    return _data(self.http.get_json(ripestat_url(name, resource)))
+                except HttpError as exc:
+                    if attempt == 1 and exc.kind in (TIMEOUT, NETWORK):
+                        time.sleep(RETRY_PAUSE)
+                        continue
+                    LOG.warning("RIPEstat %s (%s): %s", name, resource, exc.user_text)
+                    failed.append(exc)
+                    result.info.setdefault("failed_calls", []).append(
+                        f"{name}: {exc.user_text}")
+                    return {}
+            return {}
+
+        net_info = call("network-info", ctx.ip)
         raw["network-info"] = net_info
         prefix = str(net_info.get("prefix") or "")
         asns = [str(a) for a in net_info.get("asns") or [] if str(a).isdigit()]
@@ -175,14 +200,19 @@ class RipeStatSource(Source):
 
         holder = ""
         if asn is not None:
-            overview = _data(self.http.get_json(ripestat_url("as-overview", f"AS{asn}")))
+            overview = call("as-overview", f"AS{asn}")
             raw["as-overview"] = overview
             holder = str(overview.get("holder") or "")
         result.info["provider"] = holder_name(holder)
         result.info["holder"] = holder
 
-        whois = _data(self.http.get_json(ripestat_url("whois", ctx.ip)))
+        whois = call("whois", ctx.ip)
         raw["whois"] = whois
+        if len(failed) == 3 or (failed and asn is None and len(failed) == 2):
+            raise failed[-1]  # nothing came back at all (offline, rate limit, ...)
+        if failed:
+            names = ", ".join(c.split(":")[0] for c in result.info["failed_calls"])
+            result.notes.append(f"RIPEstat: {failed[-1].user_text} ({names}), решта даних є")
         inetnum = most_specific_inetnum(whois.get("records") or [])
         db = self._ripe_db(ctx.ip, raw, result)
         inetnum = self._merge_inetnum(inetnum, db, result)

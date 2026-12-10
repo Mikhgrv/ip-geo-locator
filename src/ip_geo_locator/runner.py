@@ -240,7 +240,7 @@ def offline_suspected(results: List[IpResult]) -> bool:
         online = [s for s in res.sources if s.source not in (PTR, WHOIS)]
         if res.observations or not any(s.error_kind == NETWORK for s in online):
             return False
-        if any(s.info for s in online):
+        if any(s.info for s in online if s.error is None):
             return False
     return True
 

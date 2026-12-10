@@ -72,6 +72,35 @@ class RipeStatTest(unittest.TestCase):
         self.assertTrue(result.info["ripe_db"].startswith("помилка"))
         self.assertEqual(result.info["org_from"], "lookup")
 
+    def test_slow_whois_keeps_the_rest(self) -> None:
+        # whois times out twice (first try and the retry); prefix, ASN, provider stay
+        rules = [("whois/data.json?resource=198", HttpError(TIMEOUT))] + ripestat_rules()
+        source, http = build(RipeStatSource, rules)
+        result = source.lookup(LookupContext(IP))
+        self.assertIsNone(result.error)
+        self.assertEqual(result.info["asn"], 64500)
+        self.assertEqual(result.info["provider"], "ExampleNet LLC")
+        self.assertEqual(sum("whois/data.json?resource=198" in u for u in http.calls), 2)
+        self.assertIn("whois", result.notes[0])
+        self.assertIn("решта даних є", result.notes[0])
+
+    def test_one_timeout_is_retried(self) -> None:
+        class Flaky(FakeHttp):
+            failed = False
+
+            def get(self, url, auth=None, max_bytes=None):
+                if "network-info" in url and not self.failed:
+                    self.failed = True
+                    self.calls.append(url)
+                    raise HttpError(TIMEOUT)
+                return super().get(url, auth, max_bytes)
+
+        http = Flaky(ripestat_rules())
+        source = RipeStatSource(make_settings(), http, gazetteer())
+        result = source.lookup(LookupContext(IP))
+        self.assertEqual(result.info["prefix"], "198.51.100.0/22")
+        self.assertNotIn("failed_calls", result.info)
+
     def test_rate_limit_is_a_note(self) -> None:
         source, _ = build(RipeStatSource, [("stat.ripe.net", HttpError(RATE_LIMIT))])
         result = source.lookup(LookupContext(IP))

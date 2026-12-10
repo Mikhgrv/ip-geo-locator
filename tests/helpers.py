@@ -91,3 +91,9 @@ def gazetteer() -> Gazetteer:
     if "g" not in _GAZ:
         _GAZ["g"] = Gazetteer.load(ROOT / "data")
     return _GAZ["g"]
+
+
+# no real pauses between retries in tests
+from ip_geo_locator.sources import ripestat as _ripestat  # noqa: E402
+_ripestat.RETRY_PAUSE = 0.0
+
