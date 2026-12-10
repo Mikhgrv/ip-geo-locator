@@ -13,12 +13,13 @@ source is the user's choice (see README).
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from ip_geo_locator.http import AUTH, NOT_FOUND, RATE_LIMIT, HttpError
 from ip_geo_locator.models import SHODAN, SourceResult
@@ -84,8 +85,15 @@ def is_challenge(page: str) -> bool:
 
 #: Page problems (no fields, anti-bot page) in a row before the source gives up.
 MAX_PAGE_PROBLEMS = 3
-#: Pause after HTTP 429 before the single retry, seconds.
-RATE_LIMIT_PAUSE = 60.0
+#: Pauses after HTTP 429 before each retry, seconds (Retry-After wins when longer).
+RATE_LIMIT_PAUSES = (60.0, 120.0, 300.0)
+#: Addresses in a row that still got 429 after all pauses before the source stops.
+MAX_RATE_LIMITED = 3
+#: Upper limit of the interval after it was raised because of 429.
+MAX_INTERVAL = 120.0
+#: Results kept between runs (results/shodan_web_cache.json), days.
+CACHE_DAYS = 30
+CACHE_NAME = "shodan_web_cache.json"
 
 
 class ShodanWebSource(Source):
@@ -100,11 +108,55 @@ class ShodanWebSource(Source):
         self._last = 0.0
         self._off = False
         self._problems = 0
+        self._rate_limited = 0
+        self._interval = max(MIN_INTERVAL, float(self.settings.shodan_web_interval))
         self._cache: Dict[str, Dict[str, Optional[str]]] = {}
+        self._saved: Optional[Dict[str, Any]] = None
 
     @property
     def interval(self) -> float:
-        return max(MIN_INTERVAL, float(self.settings.shodan_web_interval))
+        return self._interval
+
+    # ------------------------------------------------------------ cache between runs
+    def _cache_path(self) -> Optional[Path]:
+        folder = getattr(self.settings, "output_dir", None)
+        return Path(folder) / CACHE_NAME if folder else None
+
+    def _stored(self) -> Dict[str, Any]:
+        if self._saved is None:
+            self._saved = {}
+            path = self._cache_path()
+            if path and path.is_file():
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    limit = time.time() - CACHE_DAYS * 86400
+                    self._saved = {ip: item for ip, item in data.items()
+                                   if isinstance(item, dict) and item.get("t", 0) >= limit}
+                except (OSError, ValueError):
+                    self._saved = {}
+        return self._saved
+
+    def _remember(self, ip: str, facts: Dict[str, Optional[str]]) -> None:
+        self._cache[ip] = facts
+        stored = self._stored()
+        stored[ip] = {"t": int(time.time()), "facts": facts}
+        path = self._cache_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            LOG.debug("Shodan web cache not saved: %s", exc)
+
+    def _recall(self, ip: str) -> Optional[Dict[str, Optional[str]]]:
+        if ip in self._cache:
+            return self._cache[ip]
+        item = self._stored().get(ip)
+        if item is not None:
+            self._cache[ip] = dict(item.get("facts") or {})
+            return self._cache[ip]
+        return None
 
     def _wait(self, extra: float = 0.0) -> None:
         with self._lock:
@@ -141,44 +193,75 @@ class ShodanWebSource(Source):
         except (OSError, TypeError):
             return None
 
+    def _slow_down(self) -> None:
+        """After a 429 keep a longer interval for the rest of the run."""
+        new = min(MAX_INTERVAL, self._interval * 2)
+        if new > self._interval:
+            LOG.warning("Shodan web: інтервал між запитами тепер %g с", new)
+            self._interval = new
+
     def _get(self, ip: str) -> str:
+        """The host page; on HTTP 429 wait longer and longer, then give up on this address."""
         url = URL.format(ip=ip)
         timeout = self.settings.shodan_web_timeout
-        try:
-            body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
-        except HttpError as exc:
-            if exc.kind != RATE_LIMIT:
-                raise
-            LOG.warning("Shodan web: %s: HTTP 429, пауза %g с і ще одна спроба", ip,
-                        RATE_LIMIT_PAUSE)
-            self._wait(RATE_LIMIT_PAUSE)
-            body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
-        return body.decode("utf-8", errors="replace")
+        for attempt in range(len(RATE_LIMIT_PAUSES) + 1):
+            try:
+                body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
+                self._rate_limited = 0
+                return body.decode("utf-8", errors="replace")
+            except HttpError as exc:
+                if exc.kind != RATE_LIMIT:
+                    raise
+                self._slow_down()
+                if attempt == len(RATE_LIMIT_PAUSES):
+                    raise
+                pause = RATE_LIMIT_PAUSES[attempt]
+                LOG.warning("Shodan web: %s: HTTP 429, пауза %g с і ще спроба", ip, pause)
+                self._wait(pause)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def _lookup(self, ctx: LookupContext, result: SourceResult) -> None:
         if self._off:
             result.summary = "вимкнено"
             return
-        facts = self._cache.get(ctx.ip)
+        facts = self._recall(ctx.ip)
         if facts is None:
             self._wait()
             try:
                 page = self._get(ctx.ip)
+                facts = parse_host_page(page)
+                if not any(facts.values()) and not no_data_page(page) \
+                        and challenge_marker(page) is None:
+                    # neighbours read fine: probably a cut or throttled page, try once more
+                    LOG.info("Shodan web: %s: сторінка без полів, ще одна спроба", ctx.ip)
+                    self._wait(self.interval)
+                    page = self._get(ctx.ip)
+                    facts = parse_host_page(page)
             except HttpError as exc:
                 if exc.kind == NOT_FOUND:
                     result.summary = "немає даних"
-                    self._cache[ctx.ip] = {}
+                    self._remember(ctx.ip, {})
                     return
-                if exc.kind in (AUTH, RATE_LIMIT):
+                if exc.kind == RATE_LIMIT:
+                    self._rate_limited += 1
+                    if self._rate_limited >= MAX_RATE_LIMITED:
+                        self._turn_off(result, ctx.ip, f"HTTP 429 для {self._rate_limited} "
+                                       "адрес поспіль навіть після пауз до 5 хв")
+                        return
+                    why = "HTTP 429 навіть після пауз 1, 2 і 5 хв; адресу пропущено"
+                    LOG.warning("Shodan web: %s: %s", ctx.ip, why)
+                    result.summary = "пропущено"
+                    result.notes.append(f"Shodan web: {why}")
+                    return
+                if exc.kind == AUTH:
                     self._turn_off(result, ctx.ip, exc.user_text)
                     return
                 raise
-            facts = parse_host_page(page)
             if not any(facts.values()):
                 if no_data_page(page):
                     result.summary = "немає даних"
                     result.notes.append("Shodan не має даних про цю адресу")
-                    self._cache[ctx.ip] = {}
+                    self._remember(ctx.ip, {})
                     return
                 marker = challenge_marker(page)
                 why = (f"сайт показав перевірку або вхід («{marker}»)" if marker
@@ -189,7 +272,7 @@ class ShodanWebSource(Source):
                 self._problem(result, ctx.ip, why)
                 return
             self._problems = 0
-            self._cache[ctx.ip] = facts
+            self._remember(ctx.ip, facts)
         result.raw = dict(facts)
         if not facts:
             result.summary = "немає даних"

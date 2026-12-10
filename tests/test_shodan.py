@@ -126,7 +126,11 @@ PAGE_DIVS = """<div><label>City</label> <div class="v">Uman</div>
 
 
 def web(rules, **settings):
+    import tempfile
+    from pathlib import Path
     from ip_geo_locator.sources.shodan_web import ShodanWebSource
+    if "output_dir" not in settings:
+        settings["output_dir"] = Path(tempfile.mkdtemp(prefix="shodan-test-"))
     http = FakeHttp(rules)
     return ShodanWebSource(make_settings(**settings), http, gazetteer()), http
 
@@ -190,14 +194,61 @@ class ShodanWebTest(unittest.TestCase):
         self.assertEqual(result.summary, "не прочитано")
         self.assertFalse(src._off)
 
-    def test_rate_limit_waits_and_retries_once(self) -> None:
+    def test_rate_limit_backs_off_and_skips_the_address(self) -> None:
         from ip_geo_locator.http import RATE_LIMIT
         src, http = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
         result = src.lookup(LookupContext(IP))
-        self.assertEqual(len(http.calls), 2)
-        self.assertIn("недоступний", result.notes[0])
+        self.assertEqual(len(http.calls), 4)  # first try + 3 retries
+        self.assertEqual(result.summary, "пропущено")
+        self.assertFalse(src._off)
         waited = sum(call.args[0] for call in self.sleep.call_args_list)
-        self.assertGreater(waited, 59)
+        self.assertGreater(waited, 60 + 120 + 300 - 1)
+        self.assertGreater(src.interval, 10)  # slower for the rest of the run
+
+    def test_rate_limit_then_success(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        src, http = web([])
+        replies = [HttpError(RATE_LIMIT, "HTTP 429"), PAGE.encode()]
+        original = http.get
+
+        def get(url, **kwargs):
+            reply = replies.pop(0)
+            http.rules = [("www.shodan.io/host/", reply)]
+            return original(url, **kwargs)
+        http.get = get
+        result = src.lookup(LookupContext(IP))
+        self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
+
+    def test_three_addresses_with_429_stop_the_source(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        src, _ = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+        for i in range(3):
+            result = src.lookup(LookupContext(f"91.0.0.{i}"))
+        self.assertTrue(src._off)
+        self.assertIn("недоступний", result.notes[0])
+
+    def test_page_without_fields_is_tried_twice(self) -> None:
+        src, http = web([])
+        replies = [b"<html>cut</html>", PAGE.encode()]
+        original = http.get
+
+        def get(url, **kwargs):
+            http.rules = [("www.shodan.io/host/", replies.pop(0))]
+            return original(url, **kwargs)
+        http.get = get
+        result = src.lookup(LookupContext(IP))
+        self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
+
+    def test_results_are_kept_between_runs(self) -> None:
+        import tempfile
+        from pathlib import Path
+        folder = Path(tempfile.mkdtemp(prefix="shodan-test-"))
+        first, http1 = web([("www.shodan.io/host/", PAGE.encode())], output_dir=folder)
+        first.lookup(LookupContext(IP))
+        second, http2 = web([("www.shodan.io/host/", PAGE.encode())], output_dir=folder)
+        result = second.lookup(LookupContext(IP))
+        self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
+        self.assertEqual((len(http1.calls), len(http2.calls)), (1, 0))
 
     def test_page_without_fields_is_reported_and_saved(self) -> None:
         import tempfile
