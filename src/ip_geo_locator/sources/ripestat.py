@@ -11,6 +11,7 @@ from ip_geo_locator.models import RIPESTAT, SourceResult
 from ip_geo_locator.sources.base import LookupContext, Source
 
 BASE_URL = "https://stat.ripe.net/data/{call}/data.json"
+ORG_URL = "https://rest.db.ripe.net/ripe/organisation/{handle}.json"
 SOURCE_APP = "ip-geo-locator"
 SUBALLOCATION = "субвиділення"
 
@@ -84,6 +85,44 @@ def most_specific_inetnum(records: List[List[Dict[str, Any]]]) -> Optional[Dict[
     return best[1] if best else None
 
 
+def most_specific_route(irr_records: List[List[Dict[str, Any]]], ip: str
+                        ) -> Optional[Dict[str, List[str]]]:
+    """The route/route6 object with the longest prefix that contains ``ip``."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    best: Optional[Tuple[int, Dict[str, List[str]]]] = None
+    for record in irr_records or []:
+        if not isinstance(record, list):
+            continue
+        attrs = record_to_attrs(record)
+        value = (attrs.get("route") or attrs.get("route6") or [""])[0]
+        try:
+            net = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            continue
+        if net.version != addr.version or addr not in net:
+            continue
+        if best is None or net.prefixlen > best[0]:
+            best = (net.prefixlen, attrs)
+    return best[1] if best else None
+
+
+def rest_attrs(payload: Any) -> Dict[str, List[str]]:
+    """Attributes of the first object in a RIPE DB REST API JSON answer."""
+    attrs: Dict[str, List[str]] = {}
+    try:
+        obj = payload["objects"]["object"][0]
+        items = obj["attributes"]["attribute"]
+    except (KeyError, IndexError, TypeError):
+        return attrs
+    for item in items:
+        if isinstance(item, dict) and item.get("name"):
+            attrs.setdefault(str(item["name"]).lower(), []).append(str(item.get("value", "")))
+    return attrs
+
+
 def holder_name(holder: str) -> str:
     """``"EXNET-AS - ExampleNet LLC"`` -> ``"ExampleNet LLC"``."""
     holder = (holder or "").strip()
@@ -122,11 +161,14 @@ class RipeStatSource(Source):
         raw["whois"] = whois
         inetnum = most_specific_inetnum(whois.get("records") or [])
         ctx.shared["whois"] = inetnum or {}
+        ctx.shared["route"] = most_specific_route(whois.get("irr_records") or [], ctx.ip) or {}
+        as_org = self._as_org(asn, raw, ctx)
+        org_handle = ((inetnum or {}).get("org") or [""])[0] or as_org
+        ctx.shared["org"] = self._org(org_handle, raw)
         if not inetnum:
             result.summary = holder_name(holder) or "—"
             return
 
-        as_org = self._as_org(asn, raw)
         netname = (inetnum.get("netname") or [""])[0]
         status = (inetnum.get("status") or [""])[0].upper()
         org = (inetnum.get("org") or [""])[0].upper()
@@ -142,8 +184,12 @@ class RipeStatSource(Source):
         result.info["suballocation"] = is_sub
         result.summary = netname or "—"
 
-    def _as_org(self, asn: Optional[int], raw: Dict[str, Any]) -> str:
-        """Organisation handle of the aut-num object (empty when unavailable)."""
+    def _as_org(self, asn: Optional[int], raw: Dict[str, Any], ctx: LookupContext) -> str:
+        """Organisation handle of the aut-num object (empty when unavailable).
+
+        The aut-num attributes are also shared for the whois-text source.
+        """
+        ctx.shared["autnum"] = {}
         if asn is None:
             return ""
         try:
@@ -153,6 +199,21 @@ class RipeStatSource(Source):
         raw["whois-as"] = whois
         for record in whois.get("records") or []:
             attrs = record_to_attrs(record) if isinstance(record, list) else {}
-            if "aut-num" in attrs and attrs.get("org"):
-                return attrs["org"][0].upper()
+            if "aut-num" in attrs:
+                ctx.shared["autnum"] = attrs
+                if attrs.get("org"):
+                    return attrs["org"][0].upper()
         return ""
+
+    def _org(self, handle: str, raw: Dict[str, Any]) -> Dict[str, List[str]]:
+        """Attributes of the organisation object (its address) from the RIPE DB."""
+        handle = handle.strip().upper()
+        if not handle.startswith("ORG-"):
+            return {}
+        try:
+            payload = self.http.get_json(ORG_URL.format(handle=urllib.parse.quote(handle)))
+        except HttpError:
+            return {}
+        attrs = rest_attrs(payload)
+        raw["organisation"] = attrs
+        return attrs

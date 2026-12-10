@@ -1,0 +1,14 @@
+{"objects": {"object": [{"type": "organisation",
+  "link": {"type": "locator", "href": "https://rest.db.ripe.net/ripe/organisation/ORG-SN1-RIPE"},
+  "source": {"id": "ripe"},
+  "primary-key": {"attribute": [{"name": "organisation", "value": "ORG-SN1-RIPE"}]},
+  "attributes": {"attribute": [
+    {"name": "organisation", "value": "ORG-SN1-RIPE"},
+    {"name": "org-name", "value": "SmallNet LLC"},
+    {"name": "org-type", "value": "OTHER"},
+    {"name": "address", "value": "vul. Kyivska 5"},
+    {"name": "address", "value": "08720, Ukrainka"},
+    {"name": "address", "value": "Kyiv oblast, UKRAINE"},
+    {"name": "mnt-by", "value": "EXNET-MNT"},
+    {"name": "source", "value": "RIPE"}]}}]},
+ "terms-and-conditions": {"type": "locator", "href": "https://apps.db.ripe.net/docs/HTML-Terms-And-Conditions"}}

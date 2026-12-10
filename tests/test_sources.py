@@ -42,7 +42,11 @@ class RipeStatTest(unittest.TestCase):
         self.assertIn("UA-SMALLNET-NIZHYN", result.info["inetnum"])
         self.assertIn("субвиділення", result.info["inetnum"])
         self.assertEqual(ctx.shared["whois"]["netname"], ["UA-SMALLNET-NIZHYN"])
-        self.assertTrue(all("sourceapp=ip-geo-locator" in url for url in http.calls))
+        self.assertTrue(all("sourceapp=ip-geo-locator" in url for url in http.calls
+                            if "stat.ripe.net" in url))
+        self.assertEqual(ctx.shared["org"]["org-name"], ["SmallNet LLC"])
+        self.assertEqual(ctx.shared["route"]["route"], ["198.51.100.0/22"])
+        self.assertEqual(ctx.shared["autnum"]["as-name"], ["EXNET-AS"])
 
     def test_rate_limit_is_a_note(self) -> None:
         source, _ = build(RipeStatSource, [("stat.ripe.net", HttpError(RATE_LIMIT))])
@@ -60,6 +64,25 @@ class WhoisTextTest(unittest.TestCase):
         self.assertEqual(len(result.observations), 1)
         self.assertEqual(result.observations[0].city_key, "nizhyn")
         self.assertEqual(result.observations[0].oblast_code, "UA-74")
+
+    def test_falls_back_to_org_address_with_lower_trust(self) -> None:
+        source, _ = build(WhoisTextSource)
+        ctx = LookupContext(IP, shared={
+            "whois": {"netname": ["UA-LUCKY"], "descr": ["Lucky Net"]},
+            "route": {"descr": ["Lucky Net"]},
+            "org": {"address": ["vul. Kyivska 5", "08720, Ukrainka", "Kyiv oblast"]},
+            "autnum": {"descr": ["Kyiv, Ukraine"]}})
+        result = source.lookup(ctx)
+        obs = result.observations[0]
+        self.assertEqual(obs.city_key, "ukrainka")
+        self.assertAlmostEqual(obs.reliability_city, 0.7 * 0.6)
+        self.assertIn("організація", result.summary)
+
+    def test_route_descr(self) -> None:
+        source, _ = build(WhoisTextSource)
+        ctx = LookupContext(IP, shared={"whois": {"netname": ["X"]},
+                                        "route": {"descr": ["UkrNet Services, Kiev"]}})
+        self.assertEqual(source.lookup(ctx).observations[0].city_key, "kyiv")
 
     def test_nothing_found(self) -> None:
         source, _ = build(WhoisTextSource)

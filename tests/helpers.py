@@ -64,6 +64,7 @@ def ripestat_rules() -> List[tuple]:
         ("as-overview", fixture_json("ripestat_as_overview.json")),
         ("whois/data.json?resource=AS", fixture_json("ripestat_whois_as.json")),
         ("whois/data.json", fixture_json("ripestat_whois_ip.json")),
+        ("rest.db.ripe.net/ripe/organisation", fixture_json("ripe_db_organisation.json")),
         ("geofeed.example.net", fixture_bytes("geofeed.csv")),
     ]
 
