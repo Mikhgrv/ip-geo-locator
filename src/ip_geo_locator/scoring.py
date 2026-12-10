@@ -245,36 +245,35 @@ def cap_best(probs: Dict[str, float], other: float, votes: List[Vote]
     return probs, other + excess
 
 
-def nest_cities(city: Dict[str, float], city_other: float, oblast: LevelEstimate,
-                gazetteer: Gazetteer, known_oblast: Optional[Dict[str, str]] = None
-                ) -> Tuple[Dict[str, float], float]:
-    """Make the city level agree with the oblast level.
+def cities_within_oblasts(votes: List[Vote], oblast: LevelEstimate, gazetteer: Gazetteer,
+                          known_oblast: Dict[str, str], city_count: int
+                          ) -> Tuple[Dict[str, float], float]:
+    """City distribution nested in the oblast level.
 
-    With ~460 possible cities every city vote is very sharp, so on its own the city
-    level can say "Kyiv 95%" while the oblast level says "Zaporizhzhia oblast 70%".
-    The city distribution is therefore used only *within* each oblast:
-    ``P(city) = P(its oblast) · P(city | oblast)``, where ``P(city | oblast)`` comes
-    from the city votes; the city level's "other" (cities nobody named) is spread over
-    the oblasts like the oblast level. Cities of unknown oblast share its "other".
+    ``P(city) = P(its oblast) · P(city | oblast)``. ``P(city | oblast)`` is computed
+    only from the city votes inside that oblast (about ``city_count / 27`` places to
+    choose from), so a Kyiv vote cannot push Zaporizhzhia below Kyiv when the oblast
+    level prefers Zaporizhzhia oblast. Kyiv city is the whole of its "oblast".
+    Cities of unknown oblast share the oblast level's "other".
     """
     obl = {c.key: c.probability for c in oblast.candidates}
-    obl_other = oblast.other
-    groups: Dict[Optional[str], List[str]] = {}
-    for key in city:
-        code = gazetteer.city_oblast(key) or (known_oblast or {}).get(key)
-        groups.setdefault(code if code in obl else None, []).append(key)
+    groups: Dict[Optional[str], List[Vote]] = {}
+    for vote in votes:
+        code = gazetteer.city_oblast(vote.value) or known_oblast.get(vote.value)
+        groups.setdefault(code if code in obl else None, []).append(vote)
+    per_oblast = max(2, round(city_count / OBLAST_COUNT))
     result: Dict[str, float] = {}
-    for code, keys in groups.items():
-        mass = obl[code] if code is not None else obl_other
-        # the cities nobody named lie in each oblast as often as the oblast level says
-        unnamed = city_other * mass
-        if code == KYIV_CITY_CODE:
-            unnamed = 0.0  # the city of Kyiv is the whole "oblast"
-        total = sum(city[k] for k in keys) + unnamed
-        for key in keys:
-            result[key] = mass * city[key] / total if total > 0 else 0.0
-    other = max(0.0, 1.0 - sum(result.values()))
-    return result, other
+    for code, group in groups.items():
+        mass = obl[code] if code is not None else oblast.other
+        if mass <= 0:
+            continue
+        if code == KYIV_CITY_CODE and {v.value for v in group} == {KYIV_CITY_KEY}:
+            result[KYIV_CITY_KEY] = mass
+            continue
+        inside, _, _ = combine(group, per_oblast if code is not None else city_count)
+        for key, prob in inside.items():
+            result[key] = result.get(key, 0.0) + mass * prob
+    return result, max(0.0, 1.0 - sum(result.values()))
 
 
 def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelParams,
@@ -335,9 +334,10 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
                 city_penalty[vote.value] = OUTSIDE_FACTOR
     probs, other, dbg = combine(city_votes, params.city_count, city_penalty,
                                 affinity=city_affinity)
-    probs, other = cap_best(probs, other, city_votes)
     if oblast.observed:
-        probs, other = nest_cities(probs, other, oblast, gazetteer, unknown_oblast)
+        probs, other = cities_within_oblasts(city_votes, oblast, gazetteer, unknown_oblast,
+                                             params.city_count)
+    probs, other = cap_best(probs, other, city_votes)
     labels = {o.city_key: o.city_label for o in observations if o.city_key and o.city_label}
     city = LevelEstimate(observed=bool(city_votes), other=other, debug=dbg)
     city.candidates = sorted(

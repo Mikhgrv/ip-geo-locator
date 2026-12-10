@@ -264,3 +264,16 @@ class SmallPlaceTest(unittest.TestCase):
         _, city, _ = score(votes, gazetteer(), ModelParams())
         probs = {c.key: c.probability for c in city.candidates}
         self.assertGreater(probs["?horbachi"], probs["lviv"])
+
+
+class LevelAgreementTest(unittest.TestCase):
+    def test_best_city_lies_in_best_oblast(self) -> None:
+        # 80.254.1.154: whois and FreeIPAPI say Zaporizhzhia, geofeed and two databases Kyiv
+        votes = [obs("whois", "UA-23", "zaporizhzhia", 0.85, 0.7),
+                 obs("freeipapi", "UA-23", "zaporizhzhia", 0.6, 0.4),
+                 obs("geofeed", "UA-30", "kyiv", 0.95, 0.9),
+                 obs("maxmind", "UA-30", "kyiv", 0.7, 0.5, radius=20),
+                 obs("ip_api", "UA-30", "kyiv", 0.65, 0.45)]
+        oblast, city, _ = score(votes, gazetteer(), ModelParams())
+        self.assertEqual(city.best.oblast_code, oblast.best.key)
+        self.assertAlmostEqual(total(city), 1.0, places=9)

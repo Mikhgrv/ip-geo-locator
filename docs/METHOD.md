@@ -123,10 +123,10 @@ a regional network is often Kyiv (at most two RIPE DB searches per address).
 * A geofeed saying Kyiv while whois or the path name another oblast gets ×0.6.
 * The best candidate is capped at 95% (99% when the observed path agrees); the rest
   goes to "other".
-* The city level is nested in the oblast level:
-  `P(city) = P(oblast) · P_city(city) / (Σ P_city(named cities of the oblast) +
-  P_city(other) · P(oblast))`; Kyiv city is its own oblast. So a city never gets more
-  than its oblast.
+* The city level is nested in the oblast level: `P(city) = P(oblast) · P(city | oblast)`,
+  where `P(city | oblast)` combines only the city votes inside that oblast (about
+  `city_count / 27` places to choose from). Kyiv city is its own oblast. So the best city
+  always lies in a likely oblast, and a city never gets more than its oblast.
 * The note «джерела розходяться» lists the leading oblast and the strongest other one
   with their sources; a place named by the registry or the path is shown even when the
   model gives it little weight.
