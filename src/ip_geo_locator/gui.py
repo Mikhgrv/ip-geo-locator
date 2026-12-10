@@ -313,6 +313,10 @@ class App:
         from ip_geo_locator.report import summary_lines
         self.run_btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
+        # rows may have changed after the run (place of the /24 neighbours)
+        self.tree.delete(*self.tree.get_children())
+        for result in outcome.results:
+            self.add_row(result)
         self.output_dir = outcome.output_dir
         self.csv_path = outcome.files.get("csv")
         self.open_dir_btn.configure(state="normal")

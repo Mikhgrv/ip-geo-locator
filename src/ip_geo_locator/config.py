@@ -11,13 +11,20 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
     FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, SHODAN, SHODAN_WEB,
-    SYPEX, TRACEROUTE, WHOIS,
+    SYPEX, TRACEROUTE, WHOIS, CENSYS, NETLAS, CRIMINALIP, ZOOMEYE, SCANNERS,
 )
 
-SERVICE_NAMES = (RIPESTAT, WHOIS, GEOFEED, PTR, MAXMIND, SHODAN, SHODAN_WEB, IP_API, FREEIPAPI,
-                 IP2LOCATION, SYPEX, TRACEROUTE)
-RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN, IP_API, FREEIPAPI, IP2LOCATION,
-                       SYPEX, TRACEROUTE)
+SERVICE_NAMES = (RIPESTAT, WHOIS, GEOFEED, PTR, MAXMIND, SHODAN, SHODAN_WEB) + SCANNERS + (
+    IP_API, FREEIPAPI, IP2LOCATION, SYPEX, TRACEROUTE)
+RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, SHODAN) + SCANNERS + (
+    IP_API, FREEIPAPI, IP2LOCATION, SYPEX, TRACEROUTE)
+#: keys.ini section and key, and the environment variable, of each scanner's API key.
+SCANNER_KEYS = {
+    CENSYS: ("token", "CENSYS_API_TOKEN"),
+    NETLAS: ("api_key", "NETLAS_API_KEY"),
+    CRIMINALIP: ("api_key", "CRIMINALIP_API_KEY"),
+    ZOOMEYE: ("api_key", "ZOOMEYE_API_KEY"),
+}
 #: Services that stay off unless config.ini switches them on.
 OFF_BY_DEFAULT: Tuple[str, ...] = (SHODAN_WEB,)
 OUTPUT_FORMATS = ("csv", "txt", "json", "short")
@@ -33,6 +40,11 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
     "ip2location_oblast": 0.55, "ip2location_city": 0.40,
     "sypex_oblast": 0.55, "sypex_city": 0.40,
+    "censys_oblast": 0.80, "censys_city": 0.70,
+    "netlas_oblast": 0.80, "netlas_city": 0.70,
+    "criminalip_oblast": 0.75, "criminalip_city": 0.65,
+    "zoomeye_oblast": 0.75, "zoomeye_city": 0.65,
+    "neighbours_oblast": 0.85, "neighbours_city": 0.75,
     "traceroute_oblast": 0.75, "traceroute_city": 0.55,
 }
 
@@ -77,6 +89,7 @@ class Settings:
     maxmind_license_key: str = ""
     maxmind_key_origin: str = ""
     shodan_key: str = ""
+    scanner_keys: Dict[str, str] = field(default_factory=dict)
     shodan_decisive: bool = True
     shodan_web_interval: float = 10.0
     shodan_web_timeout: float = 30.0
@@ -114,48 +127,38 @@ LOCAL_CONFIG_NAME = "config.local.ini"
 
 LOCAL_TEMPLATE = """\
 # Ваші власні налаштування. Цей файл не зберігається в git, тож `git pull` його не чіпає.
-# Пишіть сюди лише ті ключі, які хочете змінити; решта береться з config.ini
-# (там описано кожен ключ). Розділи ті самі, що й у config.ini.
-#
-# Приклади (приберіть # на початку рядка, щоб увімкнути). Розділ [services] має
-# бути у файлі лише один раз: якщо берете готовий набір нижче, не дублюйте його.
-#
-# --- Готовий набір: адреси України (усе ввімкнено, як у config.ini) ---
-# [services]
-# ripestat = так
-# whois = так
-# geofeed = так
-# ptr = так
-# maxmind = так
-# ip_api = так
-# freeipapi = так
-# sypex = так
-# traceroute = так
-#
-# --- Готовий набір: РФ і окуповані території (Крим, Севастополь) ---
-# Сервери geofeed там з України недосяжні, FreeIPAPI майже завжди не відповідає,
-# traceroute іде через РФ і про область нічого не скаже. Працюють геобази.
-# [services]
-# geofeed = ні
-# freeipapi = ні
-# traceroute = ні
-# give_up_after = 3
-#
-# --- Окремі ключі ---
-# [services]
-# timeout_seconds = 20
-# traceroute = ні
-# freeipapi = ні
-# give_up_after = 3
-#
-# [sypex]
-# file = /шлях/до/SxGeoCity.dat
-#
-# [shodan]
-# decisive = ні
-#
-# [model]
-# small_place_factor = 2
+# Тут кожен розділ один раз. Значення — для адрес України; праворуч після # написано,
+# що поставити для РФ і окупованих територій (Крим, Севастополь). Щоб перемкнути набір,
+# просто змініть значення. Ключ, якого тут немає, береться з config.ini.
+
+[services]
+ripestat        = так
+whois           = так
+geofeed         = так    # РФ/Крим: ні (сервери geofeed з України недосяжні)
+ptr             = так
+maxmind         = так
+shodan          = так
+shodan_web      = так
+censys          = так
+netlas          = так
+criminalip      = так
+zoomeye         = так
+ip_api          = так
+freeipapi       = так    # РФ/Крим: ні (майже завжди таймаут)
+ip2location     = так
+sypex           = так
+traceroute      = так    # РФ/Крим: ні (шлях іде через РФ, про область нічого не скаже)
+timeout_seconds = 10
+give_up_after   = 5      # РФ/Крим: 3
+
+[shodan]
+decisive             = так
+web_interval_seconds = 20
+web_timeout_seconds  = 30
+
+[sypex]
+# шлях до SxGeoCity.dat, якщо завантажили (https://sypexgeo.net/en/download/)
+file =
 """
 
 
@@ -235,6 +238,22 @@ def _read_keys(config_dir: Path) -> Tuple[str, str, str]:
     return "", "", ""
 
 
+def _read_key(config_dir: Path, section: str, key: str, env: str) -> str:
+    """An API key from the environment variable or keys.ini [section] key."""
+    value = os.environ.get(env, "").strip()
+    if value:
+        return value
+    keys_path = config_dir / "keys.ini"
+    if keys_path.is_file():
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read(keys_path, encoding="utf-8-sig")
+        except configparser.Error:
+            return ""
+        return parser.get(section, key, fallback="").strip()
+    return ""
+
+
 def _read_shodan_key(config_dir: Path) -> str:
     """Shodan API key from SHODAN_API_KEY or keys.ini [shodan] api_key."""
     key = os.environ.get("SHODAN_API_KEY", "").strip()
@@ -256,7 +275,10 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
     path = Path(config_path) if config_path else default_config_path()
     if not path.is_file():
         raise ConfigError(f"Файл налаштувань не знайдено: {path}")
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=None)
+    # strict=False: a section written twice in config.local.ini is merged, not an error;
+    # "#" after a value (with a space before it) starts a comment
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#",),
+                                       strict=False)
     local = path.with_name(LOCAL_CONFIG_NAME)
     for file in (path, local):
         if file is local and not file.is_file():
@@ -358,6 +380,8 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
     settings.maxmind_license_key = key
     settings.maxmind_key_origin = origin
     settings.shodan_key = _read_shodan_key(config_dir)
+    settings.scanner_keys = {name: _read_key(config_dir, name, key, env)
+                             for name, (key, env) in SCANNER_KEYS.items()}
     return settings
 
 
@@ -375,6 +399,10 @@ def describe_sources(settings: Settings) -> List[str]:
         FREEIPAPI: "FreeIPAPI",
         IP2LOCATION: "IP2Location LITE (локальний файл)",
         SYPEX: "Sypex Geo City (локальний файл)",
+        CENSYS: "Censys (сканер)",
+        NETLAS: "Netlas (сканер)",
+        CRIMINALIP: "Criminal IP (сканер)",
+        ZOOMEYE: "ZoomEye (сканер)",
         WHOIS: "whois (адреса й місто з реєстру)",
         TRACEROUTE: "traceroute (з цього комп'ютера)",
     }
@@ -396,6 +424,9 @@ def describe_sources(settings: Settings) -> List[str]:
                          "або змінна SHODAN_API_KEY)")
         elif name == IP2LOCATION and not settings.ip2location_file:
             lines.append(f"  - {label}: файл не задано ([ip2location] file)")
+        elif name in SCANNERS and not settings.scanner_keys.get(name):
+            key, _ = SCANNER_KEYS[name]
+            lines.append(f"  - {label}: немає ключа (keys.ini, розділ [{name}] {key})")
         elif name == SYPEX and not settings.sypex_file:
             lines.append(f"  - {label}: файл не задано ([sypex] file)")
         elif name == WHOIS and not settings.enabled(RIPESTAT):

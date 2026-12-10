@@ -128,17 +128,24 @@ class HttpClient:
     def get(self, url: str, auth: Optional[tuple] = None,
             max_bytes: Optional[int] = None,
             pinned: Optional[Dict[str, str]] = None,
-            timeout: Optional[float] = None) -> HttpResponse:
-        """GET ``url``; raise :class:`HttpError` on any problem.
+            timeout: Optional[float] = None,
+            headers: Optional[Dict[str, str]] = None,
+            data: Optional[bytes] = None) -> HttpResponse:
+        """GET ``url`` (POST when ``data`` is given); raise :class:`HttpError` on any problem.
 
         ``pinned`` maps host names to IP addresses to connect to without asking DNS.
+        ``headers`` are added to the request (e.g. an API key header).
         """
-        headers = {"User-Agent": self.user_agent, "Accept": "application/json, */*"}
+        all_headers = {"User-Agent": self.user_agent, "Accept": "application/json, */*"}
         if auth:
             token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode("utf-8")).decode("ascii")
-            headers["Authorization"] = "Basic " + token
-        request = urllib.request.Request(url, headers=headers, method="GET")
-        LOG.debug("GET %s", re.sub(r"([?&]key=)[^&]+", r"\1***", url))
+            all_headers["Authorization"] = "Basic " + token
+        if data is not None:
+            all_headers["Content-Type"] = "application/json"
+        all_headers.update(headers or {})
+        method = "POST" if data is not None else "GET"
+        request = urllib.request.Request(url, data=data, headers=all_headers, method=method)
+        LOG.debug("%s %s", method, re.sub(r"([?&]key=)[^&]+", r"\1***", url))
         try:
             opener = (urllib.request.build_opener(_PinnedHTTPSHandler(pinned)) if pinned
                       else urllib.request.build_opener())

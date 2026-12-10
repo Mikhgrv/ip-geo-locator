@@ -22,6 +22,7 @@ from ip_geo_locator.sources.ptr import PtrSource
 from ip_geo_locator.sources.ripestat import RipeStatSource
 from ip_geo_locator.sources.shodan import ShodanSource
 from ip_geo_locator.sources.shodan_web import ShodanWebSource
+from ip_geo_locator.sources.scanners import SCANNER_CLASSES
 from ip_geo_locator.sources.sypex import SypexError, SypexSource
 from ip_geo_locator.sources.traceroute import TracerouteSource
 from ip_geo_locator.sources.whois_text import WhoisTextSource
@@ -51,6 +52,9 @@ def build_sources(settings: Settings, http: HttpClient, gazetteer: Gazetteer) ->
         sources.append(ShodanSource(settings, http, gazetteer))
     elif settings.enabled(SHODAN_WEB):
         sources.append(ShodanWebSource(settings, http, gazetteer))
+    for name, cls in SCANNER_CLASSES.items():
+        if settings.enabled(name) and settings.scanner_keys.get(name):
+            sources.append(cls(settings, http, gazetteer))
     if settings.enabled(IP_API):
         sources.append(IpApiSource(settings, http, gazetteer))
     if settings.enabled(FREEIPAPI):

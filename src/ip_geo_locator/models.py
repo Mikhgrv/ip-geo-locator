@@ -17,6 +17,16 @@ IP2LOCATION = "ip2location"
 TRACEROUTE = "traceroute"
 SHODAN = "shodan"
 SYPEX = "sypex"
+#: Internet scanners that show a place for a host (API key in keys.ini).
+CENSYS = "censys"
+NETLAS = "netlas"
+CRIMINALIP = "criminalip"
+ZOOMEYE = "zoomeye"
+SCANNERS = (CENSYS, NETLAS, CRIMINALIP, ZOOMEYE)
+#: The place most scanner-confirmed neighbours in the same /24 share.
+NEIGHBOURS = "neighbours"
+#: Who decides when [shodan] decisive = так: the first of these that names a place.
+DECIDERS = (SHODAN,) + SCANNERS + (NEIGHBOURS,)
 #: Service switch for reading the public shodan.io host page (votes as SHODAN).
 SHODAN_WEB = "shodan_web"
 #: The registry address of the network that owns a router on the path (declared, weak).
@@ -36,6 +46,11 @@ SOURCE_LABELS = {
     RIPESTAT: "RIPEstat",
     IP2LOCATION: "IP2Location",
     SYPEX: "Sypex Geo",
+    CENSYS: "Censys",
+    NETLAS: "Netlas",
+    CRIMINALIP: "Criminal IP",
+    ZOOMEYE: "ZoomEye",
+    NEIGHBOURS: "сусіди /24",
     TRACEROUTE: "traceroute",
     SHODAN: "Shodan",
     TRACEROUTE_NET: "власник вузла",

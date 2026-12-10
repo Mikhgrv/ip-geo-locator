@@ -291,6 +291,19 @@ gets its oblast; of several places with one name, the one in an oblast other sou
 wins, otherwise the biggest. If the place still cannot be placed and Shodan decides, the
 oblast stays «невідомо» and the city is shown as «невідомо, можливо X», never as Kyiv.
 
+### Other scanners and /24 neighbours
+
+Besides Shodan the program can ask **Censys, Netlas, Criminal IP and ZoomEye** for the
+place they show for a host (free accounts; put the keys in keys.ini, see
+keys.example.ini; without a key a scanner is skipped). With `[shodan] decisive = так`
+Shodan decides; if Shodan does not know the address, the first scanner that does decides.
+The scanners' answer formats were written from their documentation and have not been
+tried against the live services yet.
+
+**/24 neighbours.** After the run, an address no scanner knows gets the place that most
+scanner-confirmed addresses of the same /24 have (at least 2, at least 60 % agreeing), from
+this run and from earlier Shodan web answers: note «за сусідами /24: Петриківка (5 з 6)».
+
 ### Checking one address
 
 `python3 ip_geo_locator.py --ip 82.207.90.205` prints what every source said for that
@@ -654,6 +667,19 @@ Geofeed кримських мереж часто лежить на домена�
 Жашків), отримує свою область; з кількох однойменних обирається той, що в області, яку
 називають інші джерела, інакше найбільший. Якщо місце так і не вдалося визначити, а вирішує
 Shodan, область лишається «невідомо», а місто показується як «невідомо, можливо X», а не Київ.
+
+### Інші сканери й сусіди по /24
+
+Окрім Shodan програма може питати **Censys, Netlas, Criminal IP і ZoomEye**, яке місто вони
+бачать для адреси (безкоштовні акаунти; ключі — у keys.ini, див. keys.example.ini; без
+ключа сканер пропускається). З `[shodan] decisive = так` вирішує Shodan; якщо Shodan адреси
+не знає — перший сканер, що її знає. Формати відповідей сканерів написано за їхньою
+документацією; на живих сервісах ще не перевірено.
+
+**Сусіди по /24.** Після запуску адреса, якої не знає жоден сканер, отримує місто, яке
+мають більшість підтверджених сканерами адрес тієї ж /24 (щонайменше 2, і не менше 60 % з
+них згодні), з цього запуску й з попередніх відповідей Shodan web: примітка
+«за сусідами /24: Петриківка (5 з 6)».
 
 ### Перевірка однієї адреси
 

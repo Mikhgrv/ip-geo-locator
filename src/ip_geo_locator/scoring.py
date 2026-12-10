@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, SHODAN, TRACEROUTE, TRACEROUTE_NET,
+    DECIDERS, GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, SHODAN, TRACEROUTE, TRACEROUTE_NET,
     WHOIS as WHOIS_SRC, Candidate,
     LevelEstimate, Observation,
 )
@@ -280,42 +280,51 @@ def cities_within_oblasts(votes: List[Vote], oblast: LevelEstimate, gazetteer: G
     return result, max(0.0, 1.0 - sum(result.values()))
 
 
+def decider(observations: List[Observation]) -> Optional[Observation]:
+    """The observation that decides: Shodan, else a scanner, else the /24 neighbours."""
+    for name in DECIDERS:
+        found = next((o for o in observations if o.source == name
+                      and (o.oblast_code or o.city_key)), None)
+        if found is not None:
+            return found
+    return None
+
+
 def shodan_split(observations: List[Observation], gazetteer: Gazetteer
                  ) -> Tuple[List[Observation], List[Observation]]:
-    """``(kept, overruled)`` when Shodan names an oblast and is set to decide.
+    """``(kept, overruled)`` when a decider (Shodan first) names a place.
 
-    Kept are Shodan and every source that agrees with its oblast; the others are
-    overruled. When Shodan says just "Kyiv", sources naming a place in Kyiv oblast
-    are kept too (Shodan often puts the suburbs in Kyiv). When Shodan names a place
-    in Kyiv oblast (Ukrainka, Obukhiv), the "Kyiv" of the other sources is
-    overruled, otherwise it would outvote Shodan.
+    Kept are the decider and every source that agrees with its oblast; the others
+    are overruled. When the decider says just "Kyiv", sources naming a place in
+    Kyiv oblast are kept too (the scanners often put the suburbs in Kyiv). When it
+    names a place in Kyiv oblast (Ukrainka, Obukhiv), the "Kyiv" of the other
+    sources is overruled, otherwise it would outvote the decider.
     """
-    shodan = next((o for o in observations if o.source == SHODAN), None)
-    if shodan is not None and not shodan.oblast_code and shodan.city_key:
+    chosen = decider(observations)
+    if chosen is None:
+        return observations, []
+    if not chosen.oblast_code and chosen.city_key:
         # a village missing from our list: another source may know its oblast
         known = next((o.oblast_code for o in observations
-                      if o.source != SHODAN and o.city_key == shodan.city_key
+                      if o is not chosen and o.city_key == chosen.city_key
                       and o.oblast_code), None)
         if known:
-            shodan = dataclasses.replace(shodan, oblast_code=known)
-            observations = [shodan if o.source == SHODAN else o for o in observations]
-    if shodan is None:
-        return observations, []
-    if not shodan.oblast_code:
-        if not shodan.city_key:
-            return observations, []
-        # Shodan named a place we cannot put in an oblast: the others do not decide
-        # either, so the oblast stays unknown and the place is shown as a hint
-        kept = [o for o in observations if o.source == SHODAN or o.city_key == shodan.city_key]
-        return kept, [o for o in observations if o not in kept]
-    if shodan.oblast_code == KYIV_CITY_CODE:
+            updated = dataclasses.replace(chosen, oblast_code=known)
+            observations = [updated if o is chosen else o for o in observations]
+            chosen = updated
+    if not chosen.oblast_code:
+        # a place we cannot put in an oblast: the others do not decide either, so the
+        # oblast stays unknown and the place is shown as a hint
+        kept = [o for o in observations if o is chosen or o.city_key == chosen.city_key]
+        return kept, [o for o in observations if all(o is not k for k in kept)]
+    if chosen.oblast_code == KYIV_CITY_CODE:
         area = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
     else:
-        area = {shodan.oblast_code}
+        area = {chosen.oblast_code}
     kept, overruled = [], []
     for obs in observations:
         code = obs.oblast_code or gazetteer.city_oblast(obs.city_key)
-        (kept if code is None or code in area else overruled).append(obs)
+        (kept if obs is chosen or code is None or code in area else overruled).append(obs)
     return kept, overruled
 
 

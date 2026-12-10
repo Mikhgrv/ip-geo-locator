@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import datetime as _dt
+import ipaddress
 import logging
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator import report
 from ip_geo_locator.config import Settings
@@ -15,12 +16,13 @@ from ip_geo_locator.http import NETWORK, HttpClient
 from ip_geo_locator.input_reader import InputEntry, read_input
 from ip_geo_locator.models import (
     FREEIPAPI, GEO_SERVICES, IP_API, MAXMIND, NETWORK_FIXED, NETWORK_HOSTING, NETWORK_MOBILE,
-    NETWORK_UNKNOWN, PTR, RIPESTAT, SHODAN, WHOIS, SOURCE_LABELS, STATUS_INVALID, STATUS_PRIVATE, IpResult,
-    SourceResult,
+    DECIDERS, NEIGHBOURS, NETWORK_UNKNOWN, PTR, RIPESTAT, SHODAN, WHOIS, SOURCE_LABELS,
+    STATUS_INVALID, STATUS_PRIVATE, IpResult, Observation, SourceResult,
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.scoring import (
-    KYIV_CITY_CODE, KYIV_OBLAST_CODE, REGISTRY_SOURCES, ModelParams, score, shodan_split,
+    KYIV_CITY_CODE, KYIV_OBLAST_CODE, REGISTRY_SOURCES, ModelParams, decider, score,
+    shodan_split,
 )
 from ip_geo_locator.sources import LookupContext, Source, build_sources
 from ip_geo_locator.sources.territory import Territory
@@ -84,7 +86,13 @@ class Processor:
             result.notes.extend(source_result.notes)
         self._fill_network(result)
         self._place_villages(result)
+        result.base_notes = len(result.notes)  # type: ignore[attr-defined]
+        self.conclude(result)
+        return result
 
+    def conclude(self, result: IpResult) -> None:
+        """Score the observations and add the notes (again after new evidence)."""
+        del result.notes[getattr(result, "base_notes", len(result.notes)):]
         mobile = result.network_type == NETWORK_MOBILE
         asn_value = int(result.asn[2:]) if result.asn.startswith("AS") else None
         territory = self.territory.allowed(asn_value)
@@ -107,16 +115,18 @@ class Processor:
                 if label not in groups.setdefault(name, []):
                     groups[name].append(label)
             others = "; ".join(f"{k} — {', '.join(v)}" for k, v in groups.items())
-            result.notes.append(f"вирішує Shodan; інші джерела: {others}")
+            who = SOURCE_LABELS.get(decider(result.observations).source, "Shodan")
+            result.notes.append(f"вирішує {who}; інші джерела: {others}")
         else:
             disagreement = disagreement_note(result, self.gazetteer)
             if disagreement:
                 result.notes.append(disagreement)
-            shodan = next((o for o in result.observations if o.source == SHODAN), None)
-            if shodan is not None and self.params.shodan_decisive and not disagreement:
-                place = shodan.city_label or self.gazetteer.city_name(shodan.city_key) \
-                    or self.gazetteer.region_name(shodan.oblast_code)
-                result.notes.append(f"Shodan: {place}")
+            chosen = decider(result.observations)
+            if chosen is not None and self.params.shodan_decisive and not disagreement \
+                    and chosen.source != NEIGHBOURS:
+                place = chosen.city_label or self.gazetteer.city_name(chosen.city_key) \
+                    or self.gazetteer.region_name(chosen.oblast_code)
+                result.notes.append(f"{SOURCE_LABELS.get(chosen.source, chosen.source)}: {place}")
         if not result.observations:
             result.notes.append("жодне джерело не вказало область чи місто")
         best_obl, best_city = result.oblast.best, result.city.best
@@ -127,7 +137,6 @@ class Processor:
         if best_obl and best_city and best_city.oblast_code \
                 and best_city.oblast_code != best_obl.key:
             result.notes.append("суперечність між рівнями")
-        return result
 
     def _place_villages(self, result: IpResult) -> None:
         """Give an oblast to places missing from our list, from the GeoNames file."""
@@ -214,6 +223,91 @@ def combine_constraints(territory: Optional[Set[str]], sources: List[SourceResul
     return territory or trace
 
 
+#: At least this many scanner-confirmed neighbours, and this share of them on one place.
+NEIGHBOURS_MIN = 2
+NEIGHBOURS_SHARE = 0.6
+DIRECT_DECIDERS = tuple(d for d in DECIDERS if d != NEIGHBOURS)
+
+
+def _net24(ip: str) -> Optional[str]:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    if addr.version != 4:
+        return None
+    return str(ipaddress.ip_network(f"{addr}/24", strict=False))
+
+
+def _place_of(name: str, gazetteer: Gazetteer) -> Optional[Tuple[str, str, str]]:
+    """``(oblast, city key, label)`` of a city name, from our list or GeoNames."""
+    key = gazetteer.find_city(name)
+    if key:
+        return gazetteer.city_oblast(key) or "", key, gazetteer.city_name(key)
+    found = gazetteer.extra_place(name)
+    if found:
+        city_key, _ = gazetteer.city_key_or_unknown(name)
+        return found[0], city_key or name, found[1]
+    return None
+
+
+def apply_neighbours(results: List[IpResult], processor: "Processor") -> int:
+    """Give addresses that no scanner knows the place most of their /24 neighbours have.
+
+    Neighbours count when Shodan or another scanner named their place, in this run
+    or (for Shodan web) in an earlier one. Returns how many results changed.
+    """
+    gazetteer = processor.gazetteer
+    places: Dict[str, Dict[str, Tuple[str, str, str]]] = {}
+    for source in processor.sources:
+        known = getattr(source, "known_cities", None)
+        if known is None:
+            continue
+        for ip, city in known().items():
+            place = _place_of(city, gazetteer)
+            net = _net24(ip)
+            if place and place[0] and net:
+                places.setdefault(net, {})[ip] = place
+    for result in results:
+        chosen = next((o for o in result.observations if o.source in DIRECT_DECIDERS
+                       and o.oblast_code), None)
+        net = _net24(result.ip)
+        if chosen is not None and net:
+            label = chosen.city_label or gazetteer.city_name(chosen.city_key) or ""
+            places.setdefault(net, {})[result.ip] = (chosen.oblast_code, chosen.city_key or "",
+                                                     label)
+    changed = 0
+    for result in results:
+        net = _net24(result.ip)
+        if not net or not result.sources or any(
+                o.source in DIRECT_DECIDERS and (o.oblast_code or o.city_key)
+                for o in result.observations):
+            continue
+        others = [p for ip, p in places.get(net, {}).items() if ip != result.ip]
+        if len(others) < NEIGHBOURS_MIN:
+            continue
+        counts: Dict[Tuple[str, str], int] = {}
+        labels: Dict[Tuple[str, str], str] = {}
+        for oblast, city_key, label in others:
+            counts[(oblast, city_key)] = counts.get((oblast, city_key), 0) + 1
+            labels[(oblast, city_key)] = label
+        (oblast, city_key), count = max(counts.items(), key=lambda item: item[1])
+        if count / len(others) < NEIGHBOURS_SHARE:
+            continue
+        settings = processor.settings
+        label = labels[(oblast, city_key)] or gazetteer.region_name(oblast)
+        result.observations.append(Observation(
+            NEIGHBOURS, oblast, city_key or None, settings.r(NEIGHBOURS, "oblast"),
+            settings.r(NEIGHBOURS, "city"), details=f"{count} з {len(others)} у {net}",
+            city_label=labels[(oblast, city_key)] or None))
+        result.notes.insert(getattr(result, "base_notes", len(result.notes)),
+                            f"за сусідами /24: {label} ({count} з {len(others)})")
+        result.base_notes = getattr(result, "base_notes", 0) + 1  # type: ignore[attr-defined]
+        processor.conclude(result)
+        changed += 1
+    return changed
+
+
 def make_processor(settings: Settings, http: Optional[HttpClient] = None,
                    sources: Optional[List[Source]] = None) -> Processor:
     """Create a :class:`Processor` with all its dependencies."""
@@ -286,6 +380,10 @@ def run(input_path: Path, settings: Settings, http: Optional[HttpClient] = None,
         outcome.results.append(result)
         if on_result:
             on_result(result)
+    if not outcome.stopped:
+        changed = apply_neighbours(outcome.results, processor)
+        if changed:
+            LOG.info("За сусідами /24 уточнено адрес: %s", changed)
     if progress and not outcome.stopped:
         progress(total, total, "")
     outcome.summary = summarize(outcome.results)

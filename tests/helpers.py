@@ -38,13 +38,19 @@ class FakeHttp:
         self.calls: List[str] = []
         self.auth: List[Any] = []
         self.pinned: List[Any] = []
+        self.headers: List[Any] = []
+        self.bodies: List[Any] = []
 
     def get(self, url: str, auth: Optional[tuple] = None,
             max_bytes: Optional[int] = None,
             pinned: Optional[Dict[str, str]] = None,
-            timeout: Optional[float] = None) -> HttpResponse:
+            timeout: Optional[float] = None,
+            headers: Optional[Dict[str, str]] = None,
+            data: Optional[bytes] = None) -> HttpResponse:
         """Return the first matching reply or raise it if it is an exception."""
         self.calls.append(url)
+        self.headers.append(headers)
+        self.bodies.append(data)
         self.pinned.append(pinned)
         self.auth.append(auth)
         for pattern, reply in self.rules:

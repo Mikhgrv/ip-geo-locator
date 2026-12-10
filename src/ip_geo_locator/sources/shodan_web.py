@@ -149,6 +149,18 @@ class ShodanWebSource(Source):
         except OSError as exc:
             LOG.debug("Shodan web cache not saved: %s", exc)
 
+    def known_cities(self) -> Dict[str, str]:
+        """``{ip: city}`` Shodan showed in Ukraine, from this and earlier runs."""
+        found: Dict[str, str] = {}
+        items = [(ip, item.get("facts") or {}) for ip, item in self._stored().items()]
+        items += list(self._cache.items())
+        for ip, facts in items:
+            country = str(facts.get("country") or "").strip().lower()
+            city = str(facts.get("city") or "").strip()
+            if city and country in ("ukraine", "україна", "ua"):
+                found[ip] = city
+        return found
+
     def _recall(self, ip: str) -> Optional[Dict[str, Optional[str]]]:
         if ip in self._cache:
             return self._cache[ip]
