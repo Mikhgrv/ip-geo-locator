@@ -212,6 +212,15 @@ file is searched on disk and is not loaded into memory. Do not commit it to git 
 `.gitignore`); IP2Location LITE requires attribution: "This site or product includes
 IP2Location LITE data available from https://lite.ip2location.com".
 
+**Optional traceroute.** With `[services] traceroute = так` (in `config.local.ini` or
+`config.ini`) the program runs the system `traceroute` (Linux, `sudo apt install
+traceroute`) or `tracert` (Windows) for each address. The round-trip time to the target
+minus the own access latency bounds the distance (about 100 km per ms, `km_per_ms`), so
+oblasts farther from the vantage point (`[traceroute] vantage`, Kyiv by default) are
+nearly ruled out; router names next to the target (`*.zp.ua`, `*.kiev.ua`, the Kyiv
+exchange `ix.net.ua`) give a modest vote. It is slow: up to `timeout_seconds` (40) per
+address. Time gives only an upper bound: it separates Kyiv from Lviv, not from Zhytomyr.
+
 ### Output columns and example
 
 | Column | Meaning |
@@ -475,6 +484,16 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 вимкнене. Файл не завантажується в пам'ять, пошук іде прямо по диску. Не додавайте його в
 git (він у `.gitignore`); IP2Location LITE вимагає атрибуції: «This site or product
 includes IP2Location LITE data available from https://lite.ip2location.com».
+
+**Необов'язково: traceroute.** Якщо в `config.local.ini` (або `config.ini`) задати
+`[services] traceroute = так`, програма для кожної адреси запускає системний
+`traceroute` (Linux, `sudo apt install traceroute`) або `tracert` (Windows). З результату
+береться дві речі. Перша — час «туди й назад» до цілі мінус власна затримка підключення:
+1 мс дає щонайбільше ~100 км (`km_per_ms`), тож області, далі від точки виміру
+(`[traceroute] vantage`, типово Київ), майже виключаються. Друга — назви вузлів поруч із
+ціллю (`*.zp.ua`, `*.kiev.ua`, точка обміну `ix.net.ua` = Київ) як помірний голос.
+Повільно: до `timeout_seconds` (типово 40) на адресу. Час показує лише верхню межу
+відстані, тож відрізнити Київ від Житомира він не допоможе, а Київ від Львова допоможе.
 
 ### Колонки таблиці й приклад
 

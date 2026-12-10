@@ -7,7 +7,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set
 
 from ip_geo_locator import report
 from ip_geo_locator.config import Settings
@@ -83,7 +83,7 @@ class Processor:
 
         mobile = result.network_type == NETWORK_MOBILE
         asn_value = int(result.asn[2:]) if result.asn.startswith("AS") else None
-        allowed = self.territory.allowed(asn_value)
+        allowed = combine_constraints(self.territory.allowed(asn_value), result.sources)
         result.oblast, result.city, result.effective = score(
             result.observations, self.gazetteer, self.params, mobile=mobile,
             allowed_oblasts=allowed)
@@ -125,6 +125,16 @@ class Processor:
             result.network_type = NETWORK_FIXED
         else:
             result.network_type = NETWORK_UNKNOWN
+
+
+def combine_constraints(territory: Optional[Set[str]], sources: List[SourceResult]
+                        ) -> Optional[Set[str]]:
+    """Operator territory and the traceroute distance bound, intersected when both exist."""
+    trace = next((set(s.info["allowed_oblasts"]) for s in sources
+                  if s.info.get("allowed_oblasts")), None)
+    if territory and trace:
+        return (territory & trace) or trace
+    return territory or trace
 
 
 def make_processor(settings: Settings, http: Optional[HttpClient] = None,

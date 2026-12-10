@@ -94,6 +94,17 @@ specific route/route6 `descr`/`remarks` ×0.8; the organisation object (`address
 `org-name`) ×0.6; the aut-num (`descr`, `remarks`, `as-name`) ×0.5. Organisation and
 aut-num texts often show the ISP's head office, hence the lower trust.
 
+## 3b. Traceroute (optional)
+
+`excess = min RTT to target − baseline`, where the baseline is the smallest RTT of any
+hop (the own access latency) or `[traceroute] baseline_ms`. The bound
+`max_km = excess · km_per_ms + 100 km` (light in fibre ≈ 100 km per ms of round trip;
+real paths are longer, so the bound is loose but safe). Oblasts whose centre minus
+their reach (110 km, Kyiv oblast 150 km, Kyiv 20 km) is farther than `max_km` from the
+vantage point get the same ×0.05 factor as the operator territory; with a territory
+file both sets are intersected. A named router within 2 ms of the target votes with
+`traceroute_oblast`/`traceroute_city` (0.50/0.30).
+
 ## 4. Consistency
 
 The city is shown together with its oblast. If the most probable city lies in a different

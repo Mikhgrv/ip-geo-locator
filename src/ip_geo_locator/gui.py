@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ip_geo_locator import __version__
 from ip_geo_locator.config import (
-    ConfigError, Settings, app_dir, default_config_path, describe_sources, load_settings,
+    LOCAL_CONFIG_NAME, ConfigError, Settings, app_dir, default_config_path, describe_sources, load_settings,
 )
 from ip_geo_locator.models import IpResult
 
@@ -185,7 +185,9 @@ class App:
         settings = self.load()
         if settings is None:
             return
-        self.write_log(f"Налаштування: {settings.config_path}")
+        self.write_log(f"Налаштування: {settings.config_path}" + (
+            f" + {LOCAL_CONFIG_NAME}"
+            if settings.config_path.with_name(LOCAL_CONFIG_NAME).is_file() else ""))
         self.write_log("Джерела:")
         for line in describe_sources(settings):
             self.write_log(line)

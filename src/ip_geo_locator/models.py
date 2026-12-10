@@ -14,6 +14,7 @@ IP_API = "ip_api"
 FREEIPAPI = "freeipapi"
 RIPESTAT = "ripestat"
 IP2LOCATION = "ip2location"
+TRACEROUTE = "traceroute"
 
 #: Commercial geolocation services that partly share their input data.
 GEO_SERVICES = (MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
@@ -28,6 +29,7 @@ SOURCE_LABELS = {
     FREEIPAPI: "FreeIPAPI",
     RIPESTAT: "RIPEstat",
     IP2LOCATION: "IP2Location",
+    TRACEROUTE: "traceroute",
 }
 
 NETWORK_FIXED = "фіксована"

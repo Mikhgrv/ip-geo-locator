@@ -10,11 +10,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, WHOIS,
+    FREEIPAPI, GEOFEED, IP2LOCATION, IP_API, MAXMIND, PTR, RIPESTAT, TRACEROUTE, WHOIS,
 )
 
-SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
-RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION)
+SERVICE_NAMES = (RIPESTAT, GEOFEED, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION, TRACEROUTE)
+RELIABILITY_SOURCES = (GEOFEED, WHOIS, PTR, MAXMIND, IP_API, FREEIPAPI, IP2LOCATION,
+                       TRACEROUTE)
+#: Services that stay off unless config.ini switches them on.
+OFF_BY_DEFAULT = (TRACEROUTE,)
 OUTPUT_FORMATS = ("csv", "txt", "json")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
@@ -26,6 +29,7 @@ DEFAULT_RELIABILITY: Dict[str, float] = {
     "ip_api_oblast": 0.65, "ip_api_city": 0.45,
     "freeipapi_oblast": 0.60, "freeipapi_city": 0.40,
     "ip2location_oblast": 0.55, "ip2location_city": 0.40,
+    "traceroute_oblast": 0.50, "traceroute_city": 0.30,
 }
 
 TRUE_WORDS = {"так", "yes", "true", "1", "on", "y", "т", "да"}
@@ -48,6 +52,11 @@ class Settings:
     timeout_seconds: float = 10.0
     territory_file: Optional[Path] = None
     ip2location_file: Optional[Path] = None
+    traceroute_vantage: str = "Київ"
+    traceroute_max_hops: int = 20
+    traceroute_timeout: float = 40.0
+    traceroute_km_per_ms: float = 100.0
+    traceroute_baseline_ms: float = 0.0
     mobile_asns: Set[int] = field(default_factory=set)
     reliability: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_RELIABILITY))
     correction_percent: float = 10.0
@@ -183,7 +192,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
                                          integer=True))
 
     for name in SERVICE_NAMES:
-        settings.services[name] = _bool(parser, "services", name, True)
+        settings.services[name] = _bool(parser, "services", name, name not in OFF_BY_DEFAULT)
     settings.timeout_seconds = _number(parser, "services", "timeout_seconds", 10, 1, 300)
 
     territory_raw = parser.get("territory", "file", fallback="").strip()
@@ -203,6 +212,14 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         if not ip2l.is_file():
             raise ConfigError(f"[ip2location] file: файл не знайдено: {ip2l}")
         settings.ip2location_file = ip2l
+
+    settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
+        or "Київ"
+    settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,
+                                               integer=True))
+    settings.traceroute_timeout = _number(parser, "traceroute", "timeout_seconds", 40, 1, 600)
+    settings.traceroute_km_per_ms = _number(parser, "traceroute", "km_per_ms", 100, 10, 200)
+    settings.traceroute_baseline_ms = _number(parser, "traceroute", "baseline_ms", 0, 0, 1000)
 
     settings.mobile_asns = parse_asn_list(
         parser.get("network_types", "mobile_asns", fallback=""), "[network_types] mobile_asns")
@@ -249,6 +266,7 @@ def describe_sources(settings: Settings) -> List[str]:
         IP_API: "ip-api.com",
         FREEIPAPI: "FreeIPAPI",
         IP2LOCATION: "IP2Location LITE (локальний файл)",
+        TRACEROUTE: "traceroute (з цього комп'ютера)",
     }
     for name in SERVICE_NAMES:
         label = labels[name]
@@ -262,6 +280,14 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  - {label}: файл не задано ([ip2location] file)")
         elif name == GEOFEED and not settings.enabled(RIPESTAT):
             lines.append(f"  - {label}: вимкнено, бо потрібен RIPEstat")
+        elif name == TRACEROUTE:
+            from ip_geo_locator.sources.traceroute import find_command
+            if find_command(settings.traceroute_max_hops) is None:
+                lines.append(f"  - {label}: не знайдено програму traceroute/tracert "
+                             "(Linux: sudo apt install traceroute)")
+            else:
+                lines.append(f"  + {label}: увімкнено, точка виміру: "
+                             f"{settings.traceroute_vantage}")
         elif name == MAXMIND:
             lines.append(f"  + {label}: увімкнено (ключ: {settings.maxmind_key_origin})")
         else:

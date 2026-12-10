@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import List, Optional
 
 from ip_geo_locator import __version__
-from ip_geo_locator.config import ConfigError, default_config_path, describe_sources, load_settings
+from ip_geo_locator.config import (
+    LOCAL_CONFIG_NAME, ConfigError, default_config_path, describe_sources, load_settings,
+)
 
 
 def setup_console() -> None:
@@ -60,7 +62,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     from ip_geo_locator import report, runner  # imported late to keep --help fast
 
     print(f"ip-geo-locator {__version__}")
-    print(f"Налаштування: {settings.config_path}")
+    print(f"Налаштування: {settings.config_path}" + (
+            f" + {LOCAL_CONFIG_NAME}"
+            if settings.config_path.with_name(LOCAL_CONFIG_NAME).is_file() else ""))
     print("Джерела:")
     for line in describe_sources(settings):
         print(line)
