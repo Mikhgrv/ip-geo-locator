@@ -163,6 +163,7 @@ appear in the table with a note and their line number.
 | MaxMind GeoLite City web service | Account ID + License Key | 1000 requests/day | "daily limit reached" note |
 | ip-api.com | no | 45 requests/min | HTTP 429 → "too many requests" note |
 | FreeIPAPI | no | 60 requests/min | HTTP 429 → note |
+| IP2Location LITE (optional) | free sign-up to download | none: a local file | — |
 
 The first version has no cache, no rate limiting and no retries: on a large file some
 services will answer HTTP 429 and will simply be skipped for the remaining addresses.
@@ -177,6 +178,29 @@ Terms of use:
 - **RIPEstat**: the program sends `sourceapp=ip-geo-locator` as RIPE NCC asks.
 - **FreeIPAPI**: free tier, no key.
 
+### Small towns and suburbs
+
+The program can name a small town or a suburb (for example Boiarka or Ukrainka) only if
+at least one source names it. To find such names it reads, in this order, the inetnum
+(`netname`, `descr`, `address`), the route object's `descr`, the address of the
+organisation that holds the network, and the aut-num `descr`; later places are trusted
+less. Names glued to ISP endings in host names and netnames (`boyarkanet`,
+`ukrainka2`) are found too; street names (`Kyivska str`) and person names
+(`Lesi Ukrainky`) are ignored.
+
+Geolocation databases usually call any address of the Kyiv agglomeration "Kyiv". A
+database vote for Kyiv therefore counts a little for the settlements of Kyiv oblast, so
+a suburb named by whois or PTR is not lost, and the table shows it next to the main city:
+`Київ, можливо Українка 39%`.
+
+**Optional IP2Location LITE.** A free offline database can be added as one more source:
+register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
+`IP2LOCATION-LITE-DB3.IPV6.CSV` (IPv4 and IPv6), unpack it (for example into `data/`) and
+set `[ip2location] file` in `config.ini`. Without the file the source is simply off. The
+file is searched on disk and is not loaded into memory. Do not commit it to git (it is in
+`.gitignore`); IP2Location LITE requires attribution: "This site or product includes
+IP2Location LITE data available from https://lite.ip2location.com".
+
 ### Output columns and example
 
 | Column | Meaning |
@@ -188,7 +212,7 @@ Terms of use:
 | Мережа (inetnum) | `netname` of the most specific inetnum; "субвиділення" when it belongs to another organisation or has status `ASSIGNED PA` (a small ISP on its upstream's addresses) |
 | Тип мережі | фіксована / мобільна / хостинг / невідомо |
 | Область, Імовірність області, % | most probable oblast |
-| Місто, Імовірність міста, % | most probable settlement (its oblast is added in brackets if it differs) |
+| Місто, Імовірність міста, % | most probable settlement (its oblast is added in brackets if it differs); "можливо Українка 39%" names a less likely settlement near it (same oblast or the Kyiv agglomeration) |
 | Варіанти області / міста | top variants and "інше" (other); always sum to 100 |
 | Джерела | what every source said |
 | Примітки | notes: mobile operator, service errors, conflicts between levels, … |
@@ -393,6 +417,7 @@ license_key = xxxxxxxxxxxxxxxx
 | MaxMind GeoLite City web service | Account ID + License Key | 1000 запитів на добу | примітка «вичерпано денний ліміт запитів» |
 | ip-api.com | ні | 45 запитів на хвилину | HTTP 429 → примітка «забагато запитів» |
 | FreeIPAPI | ні | 60 запитів на хвилину | HTTP 429 → примітка |
+| IP2Location LITE (необов'язково) | безкоштовна реєстрація для завантаження | немає: локальний файл | — |
 
 У першій версії немає кешу, обмеження частоти й повторів: на великому файлі деякі сервіси
 відповідатимуть HTTP 429 і просто пропускатимуться для решти адрес.
@@ -407,6 +432,29 @@ license_key = xxxxxxxxxxxxxxxx
 - **RIPEstat**: програма передає `sourceapp=ip-geo-locator`, як просить RIPE NCC.
 - **FreeIPAPI**: безкоштовний тариф без ключа.
 
+### Малі міста й передмістя
+
+Програма може назвати мале місто чи передмістя (наприклад, Боярку чи Українку), лише
+якщо його називає хоча б одне джерело. Щоб знайти такі назви, вона читає по черзі:
+inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адресу організації, якій
+належить мережа, і `descr` об'єкта aut-num; дальшим джерелам довіряє менше. Назви,
+склеєні з закінченнями провайдерів в іменах хостів і netname (`boyarkanet`,
+`ukrainka2`), теж знаходяться; назви вулиць (`Kyivska str`) та імена людей
+(`Lesi Ukrainky`) пропускаються.
+
+Геобази зазвичай називають будь-яку адресу Київської агломерації «Київ». Тому голос
+геобази за Київ трохи зараховується й населеним пунктам Київської області: передмістя,
+яке назвали whois чи PTR, не губиться, і таблиця показує його поруч з основним містом:
+`Київ, можливо Українка 39%`.
+
+**Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
+джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`
+(IPv4) або `IP2LOCATION-LITE-DB3.IPV6.CSV` (IPv4 і IPv6), розпакуйте (наприклад, у
+`data/`) і вкажіть шлях у `[ip2location] file` у `config.ini`. Без файлу джерело просто
+вимкнене. Файл не завантажується в пам'ять, пошук іде прямо по диску. Не додавайте його в
+git (він у `.gitignore`); IP2Location LITE вимагає атрибуції: «This site or product
+includes IP2Location LITE data available from https://lite.ip2location.com».
+
 ### Колонки таблиці й приклад
 
 | Колонка | Що означає |
@@ -418,7 +466,7 @@ license_key = xxxxxxxxxxxxxxxx
 | Мережа (inetnum) | `netname` найбільш специфічного inetnum; «субвиділення», якщо мережа належить іншій організації або має статус `ASSIGNED PA` (дрібний провайдер на адресах апстріму) |
 | Тип мережі | фіксована / мобільна / хостинг / невідомо |
 | Область, Імовірність області, % | найімовірніша область |
-| Місто, Імовірність міста, % | найімовірніший населений пункт (у дужках область, якщо вона інша) |
+| Місто, Імовірність міста, % | найімовірніший населений пункт (у дужках область, якщо вона інша); «можливо Українка 39%» — менш імовірний населений пункт поруч (та сама область або Київська агломерація) |
 | Варіанти області / міста | топ-варіанти й «інше»; сума завжди 100 |
 | Джерела | що сказало кожне джерело |
 | Примітки | мобільний оператор, помилки сервісів, суперечність між рівнями тощо |

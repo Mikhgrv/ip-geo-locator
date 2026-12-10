@@ -27,6 +27,8 @@ passed explicitly, so tests replace them with fakes.
    - private / reserved / invalid entries get a note and no requests;
    - every enabled source is called in order (RIPEstat first; whois text and geofeed use
      the whois data it puts into `LookupContext.shared`);
+   - RIPEstat also shares the most specific route object, the aut-num object and the
+     organisation object (from the RIPE DB REST API) for the whois-text source;
    - each source returns a `SourceResult` with observations, notes, a short summary and
      `info` (ASN, provider, mobile flag, …); errors never propagate;
    - provider, ASN, inetnum and network type are taken from the results;

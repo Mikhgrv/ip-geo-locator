@@ -68,13 +68,32 @@ Applied in this order before combining:
    the same way for the unnamed oblasts outside the territory. On the city level only named
    cities with a known oblast are penalised. Territory is a constraint, not a vote.
 
+6. **Kyiv agglomeration.** Geolocation databases usually report any address of Kyiv
+   oblast near the capital as "Kyiv". For a vote of a geolocation service (MaxMind,
+   ip-api, FreeIPAPI, IP2Location) for the city Kyiv, a candidate settlement of Kyiv
+   oblast gets the factor `max((1 − r)/(K − 1), 0.03·r)` instead of `(1 − r)/(K − 1)`;
+   on the oblast level a vote for `UA-30` gives `UA-32` the factor
+   `max(miss, 0.2·r)`. Without this, three services saying "Kyiv" would push a suburb
+   named by whois or PTR down to about 1 %. Votes of whois, PTR and geofeed get no
+   such credit.
+
 No observation at all → the level is "невідомо" without percentages.
+
+## 3a. Where whois text is read
+
+The whois-text source looks for place names in this order and uses the first part that
+names one: inetnum (`netname`, `descr`, `address`) with the full reliability; the most
+specific route/route6 `descr`/`remarks` ×0.8; the organisation object (`address`,
+`org-name`) ×0.6; the aut-num (`descr`, `remarks`, `as-name`) ×0.5. Organisation and
+aut-num texts often show the ISP's head office, hence the lower trust.
 
 ## 4. Consistency
 
 The city is shown together with its oblast. If the most probable city lies in a different
 oblast than the most probable oblast, the note "суперечність між рівнями" is added and the
-oblast of the city is shown in brackets.
+oblast of the city is shown in brackets. When a less likely variant is a known settlement
+in the same oblast or in the Kyiv agglomeration and has at least 1 %, it is shown next to
+the main city: `Київ, можливо Українка 39%`.
 
 ## 5. Rounding
 
