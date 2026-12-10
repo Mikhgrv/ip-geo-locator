@@ -151,11 +151,21 @@ class AgglomerationTest(unittest.TestCase):
         self.assertGreater(probs["kyiv"], probs["ukrainka"])
         self.assertAlmostEqual(total(city), 1.0, places=9)
 
-    def test_far_city_gets_no_credit(self) -> None:
-        far = obs("whois", "UA-74", "nizhyn", 0.85 * 0.6, 0.7 * 0.6)
-        _, city, _ = score([far] + self.GEO, gazetteer(), ModelParams())
-        probs = {c.key: c.probability for c in city.candidates}
-        self.assertLess(probs["nizhyn"], 0.05)
+    def test_regional_whois_beats_kyiv_fallback(self) -> None:
+        # Org address says Zaporizhzhia, three databases say Kyiv (their usual fallback)
+        regional = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
+        oblast, city, debug = score([regional] + self.GEO, gazetteer(), ModelParams())
+        self.assertEqual(oblast.best.key, "UA-23")
+        self.assertEqual(city.best.key, "zaporizhzhia")
+        self.assertTrue(any(row["kyiv_fallback"] for row in debug))
+        self.assertAlmostEqual(total(oblast), 1.0, places=9)
+
+    def test_no_fallback_discount_for_other_cities(self) -> None:
+        regional = obs("whois", "UA-23", "zaporizhzhia", 0.85 * 0.6, 0.7 * 0.6)
+        kharkiv = [obs("maxmind", "UA-63", "kharkiv", 0.7, 0.5),
+                   obs("ip_api", "UA-63", "kharkiv", 0.65, 0.45)]
+        oblast, _, _ = score([regional] + kharkiv, gazetteer(), ModelParams())
+        self.assertEqual(oblast.best.key, "UA-63")
 
     def test_only_geo_services_give_credit(self) -> None:
         votes = [obs("whois", "UA-30", "kyiv", 0.85, 0.7), obs("ptr", "UA-32", "boiarka")]

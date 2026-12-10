@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ip_geo_locator.models import (
-    GEO_SERVICES, PTR, Candidate, LevelEstimate, Observation,
+    GEO_SERVICES, GEOFEED as GEOFEED_SRC, PTR, WHOIS as WHOIS_SRC, Candidate, LevelEstimate,
+    Observation,
 )
 from ip_geo_locator.places import Gazetteer
 from ip_geo_locator.sources.territory import OUTSIDE_FACTOR
@@ -30,6 +31,13 @@ KYIV_CITY_CODE = "UA-30"
 KYIV_OBLAST_CODE = "UA-32"
 SUBURB_CITY_FACTOR = 0.03
 SUBURB_OBLAST_FACTOR = 0.2
+#: Geolocation databases often put regional Ukrainian networks into Kyiv (the ISP's
+#: registration, an upstream in Kyiv, or simply the capital as a fallback). When a
+#: registry source (whois, geofeed, PTR) names an oblast outside the Kyiv agglomeration,
+#: the databases' votes for the oblast "Kyiv city" are multiplied by this factor and
+#: their votes for the city Kyiv are ignored.
+KYIV_FALLBACK_FACTOR = 0.15
+REGISTRY_SOURCES = (GEOFEED_SRC, WHOIS_SRC, PTR)
 
 
 @dataclass
@@ -72,12 +80,22 @@ def effective_votes(observations: List[Observation], params: ModelParams,
     m = len(geo_sources)
     geo_exponent = 1.0 / math.sqrt(m) if m > 1 else 1.0
 
+    regional = any(o.source in REGISTRY_SOURCES and o.oblast_code
+                   and o.oblast_code not in (KYIV_CITY_CODE, KYIV_OBLAST_CODE)
+                   for o in observations)
     oblast_votes: List[Vote] = []
     city_votes: List[Vote] = []
     debug: List[Dict[str, Any]] = []
     for obs in observations:
         r_obl = obs.reliability_oblast * correction
         r_city = obs.reliability_city * correction
+        kyiv_fallback = regional and obs.source in GEO_SERVICES and (
+            obs.oblast_code == KYIV_CITY_CODE or obs.city_key == KYIV_CITY_KEY)
+        if kyiv_fallback:
+            if obs.oblast_code == KYIV_CITY_CODE:
+                r_obl *= KYIV_FALLBACK_FACTOR
+            if obs.city_key == KYIV_CITY_KEY:
+                r_city = 0.0
         if mobile and obs.source in MOBILE_AFFECTED:
             r_obl *= MOBILE_OBLAST_FACTOR
             r_city *= MOBILE_CITY_FACTOR
@@ -100,6 +118,7 @@ def effective_votes(observations: List[Observation], params: ModelParams,
             "r_city": round(r_city, 6) if city_key else None,
             "exponent": round(exponent, 6),
             "city_dropped_by_radius": factor is None and obs.city_key is not None,
+            "kyiv_fallback": kyiv_fallback,
         })
     return oblast_votes, city_votes, debug
 

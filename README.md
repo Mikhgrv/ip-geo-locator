@@ -191,7 +191,9 @@ less. Names glued to ISP endings in host names and netnames (`boyarkanet`,
 Geolocation databases usually call any address of the Kyiv agglomeration "Kyiv". A
 database vote for Kyiv therefore counts a little for the settlements of Kyiv oblast, so
 a suburb named by whois or PTR is not lost, and the table shows it next to the main city:
-`Київ, можливо Українка 39%`.
+`Київ, можливо Українка 39%`. The other way round, when whois, geofeed or PTR place a
+network in another region (for example the organisation address is in Zaporizhzhia),
+the databases' "Kyiv" is treated as their usual fallback and counts very little.
 
 **Optional IP2Location LITE.** A free offline database can be added as one more source:
 register at lite.ip2location.com, download `IP2LOCATION-LITE-DB3.CSV` (IPv4) or
@@ -445,7 +447,9 @@ inetnum (`netname`, `descr`, `address`), `descr` об'єкта route, адрес
 Геобази зазвичай називають будь-яку адресу Київської агломерації «Київ». Тому голос
 геобази за Київ трохи зараховується й населеним пунктам Київської області: передмістя,
 яке назвали whois чи PTR, не губиться, і таблиця показує його поруч з основним містом:
-`Київ, можливо Українка 39%`.
+`Київ, можливо Українка 39%`. І навпаки: якщо whois, geofeed чи PTR вказують на інший
+регіон (наприклад, адреса організації в Запоріжжі), «Київ» від геобаз вважається їхнім
+звичним запасним варіантом і майже не враховується.
 
 **Необов'язково: IP2Location LITE.** Безкоштовну локальну базу можна додати як ще одне
 джерело: зареєструйтеся на lite.ip2location.com, завантажте `IP2LOCATION-LITE-DB3.CSV`

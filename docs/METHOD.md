@@ -77,6 +77,13 @@ Applied in this order before combining:
    named by whois or PTR down to about 1 %. Votes of whois, PTR and geofeed get no
    such credit.
 
+7. **Kyiv as a fallback of the databases.** Geolocation databases often put regional
+   Ukrainian networks into Kyiv (the ISP's registration, an upstream in Kyiv, or the
+   capital as a default). When whois, geofeed or PTR names an oblast outside Kyiv city
+   and Kyiv oblast, the databases' votes for the oblast `UA-30` are multiplied by 0.15
+   and their votes for the city Kyiv are ignored. Votes of the databases for other
+   cities are not touched.
+
 No observation at all → the level is "невідомо" without percentages.
 
 ## 3a. Where whois text is read
