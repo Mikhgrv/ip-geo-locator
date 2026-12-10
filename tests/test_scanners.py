@@ -26,7 +26,9 @@ KEYS = {"censys": "c", "netlas": "n", "criminalip": "k", "zoomeye": "z"}
 
 def make(cls, reply):
     http = FakeHttp([("", reply)])
-    return cls(make_settings(scanner_keys=dict(KEYS)), http, gazetteer()), http
+    src = cls(make_settings(scanner_keys=dict(KEYS)), http, gazetteer())
+    src.min_interval = 0
+    return src, http
 
 
 class ScannerTest(unittest.TestCase):
@@ -83,6 +85,16 @@ class ScannerTest(unittest.TestCase):
     def test_find_place_ignores_whois_contacts(self) -> None:
         data = {"whois": {"city": "Kyiv"}, "location": {"city": "Uman", "country_code": "UA"}}
         self.assertEqual(find_place(data)["city"], "Uman")
+
+    def test_rate_limited_scanner_stops_for_the_run(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        http = FakeHttp([("", HttpError(RATE_LIMIT, "HTTP 429", status=429))])
+        src = NetlasSource(make_settings(scanner_keys=dict(KEYS), give_up_after=3), http,
+                           gazetteer())
+        src.min_interval = 0
+        for i in range(6):
+            src.lookup(LookupContext(f"82.207.90.{i}"))
+        self.assertEqual(len(http.calls), 3)
 
     def test_built_only_with_keys(self) -> None:
         settings = make_settings()

@@ -93,6 +93,7 @@ class Settings:
     shodan_decisive: bool = True
     shodan_web_interval: float = 10.0
     shodan_web_timeout: float = 30.0
+    shodan_web_max_wait: float = 20.0
     geofeed_doh: bool = True
     doh_url: str = "https://dns.google/resolve"
 
@@ -155,6 +156,7 @@ give_up_after   = 5      # РФ/Крим: 3
 decisive             = так
 web_interval_seconds = 20
 web_timeout_seconds  = 30
+web_max_wait_seconds = 20
 
 [sypex]
 # шлях до SxGeoCity.dat, якщо завантажили (https://sypexgeo.net/en/download/)
@@ -339,6 +341,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
     settings.shodan_web_interval = _number(parser, "shodan", "web_interval_seconds", 10, 10,
                                            3600)
     settings.shodan_web_timeout = _number(parser, "shodan", "web_timeout_seconds", 30, 5, 300)
+    settings.shodan_web_max_wait = _number(parser, "shodan", "web_max_wait_seconds", 20, 0, 3600)
     settings.traceroute_vantage = parser.get("traceroute", "vantage", fallback="Київ").strip() \
         or "Київ"
     settings.traceroute_max_hops = int(_number(parser, "traceroute", "max_hops", 20, 1, 64,

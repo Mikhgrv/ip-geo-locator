@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
 from ip_geo_locator.config import Settings
-from ip_geo_locator.http import HTTP, NETWORK, TIMEOUT, HttpClient, HttpError
+from ip_geo_locator.http import HTTP, NETWORK, RATE_LIMIT, TIMEOUT, HttpClient, HttpError
 from ip_geo_locator.models import SOURCE_LABELS, Observation, SourceResult
 from ip_geo_locator.places import Gazetteer
 
@@ -81,7 +81,8 @@ class Source:
         limit = self.settings.give_up_after
         if not self.can_give_up or limit <= 0:
             return
-        if exc.kind not in (TIMEOUT, NETWORK) and not (exc.kind == HTTP and (exc.status or 0) >= 500):
+        if exc.kind not in (TIMEOUT, NETWORK, RATE_LIMIT) \
+                and not (exc.kind == HTTP and (exc.status or 0) >= 500):
             self._failures_in_row = 0
             return
         self._failures_in_row += 1

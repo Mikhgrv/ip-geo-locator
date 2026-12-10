@@ -88,9 +88,9 @@ MAX_PAGE_PROBLEMS = 3
 #: Pauses after HTTP 429 before each retry, seconds (Retry-After wins when longer).
 RATE_LIMIT_PAUSES = (60.0, 120.0, 300.0)
 #: Addresses in a row that still got 429 after all pauses before the source stops.
-MAX_RATE_LIMITED = 3
+MAX_RATE_LIMITED = 10
 #: Upper limit of the interval after it was raised because of 429.
-MAX_INTERVAL = 120.0
+MAX_INTERVAL = 60.0
 #: Results kept between runs (results/shodan_web_cache.json), days.
 CACHE_DAYS = 30
 CACHE_NAME = "shodan_web_cache.json"
@@ -100,7 +100,7 @@ class ShodanWebSource(Source):
     """One page per address, spaced out; switches itself off when blocked."""
 
     name = SHODAN
-    can_give_up = True
+    can_give_up = False  # its own rules: skip an address, stop only when blocked
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -215,7 +215,9 @@ class ShodanWebSource(Source):
     def _get(self, ip: str) -> str:
         """The host page; on HTTP 429 wait longer and longer, then give up on this address."""
         url = URL.format(ip=ip)
-        timeout = self.settings.shodan_web_timeout
+        max_wait = float(self.settings.shodan_web_max_wait)
+        timeout = min(float(self.settings.shodan_web_timeout), max_wait) if max_wait \
+            else self.settings.shodan_web_timeout
         for attempt in range(len(RATE_LIMIT_PAUSES) + 1):
             try:
                 body = self.http.get(url, max_bytes=3 * 1024 * 1024, timeout=timeout).body
@@ -228,6 +230,8 @@ class ShodanWebSource(Source):
                 if attempt == len(RATE_LIMIT_PAUSES):
                     raise
                 pause = RATE_LIMIT_PAUSES[attempt]
+                if max_wait and pause > max_wait:
+                    raise  # the user would rather skip the address than wait
                 LOG.warning("Shodan web: %s: HTTP 429, пауза %g с і ще спроба", ip, pause)
                 self._wait(pause)
         raise AssertionError("unreachable")  # pragma: no cover
@@ -258,9 +262,9 @@ class ShodanWebSource(Source):
                     self._rate_limited += 1
                     if self._rate_limited >= MAX_RATE_LIMITED:
                         self._turn_off(result, ctx.ip, f"HTTP 429 для {self._rate_limited} "
-                                       "адрес поспіль навіть після пауз до 5 хв")
+                                       "адрес поспіль")
                         return
-                    why = "HTTP 429 навіть після пауз 1, 2 і 5 хв; адресу пропущено"
+                    why = "HTTP 429 (Shodan просить зачекати); адресу пропущено"
                     LOG.warning("Shodan web: %s: %s", ctx.ip, why)
                     result.summary = "пропущено"
                     result.notes.append(f"Shodan web: {why}")

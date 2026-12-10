@@ -196,7 +196,8 @@ class ShodanWebTest(unittest.TestCase):
 
     def test_rate_limit_backs_off_and_skips_the_address(self) -> None:
         from ip_geo_locator.http import RATE_LIMIT
-        src, http = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+        src, http = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))],
+                        shodan_web_max_wait=0)
         result = src.lookup(LookupContext(IP))
         self.assertEqual(len(http.calls), 4)  # first try + 3 retries
         self.assertEqual(result.summary, "пропущено")
@@ -207,7 +208,7 @@ class ShodanWebTest(unittest.TestCase):
 
     def test_rate_limit_then_success(self) -> None:
         from ip_geo_locator.http import RATE_LIMIT
-        src, http = web([])
+        src, http = web([], shodan_web_max_wait=0)
         replies = [HttpError(RATE_LIMIT, "HTTP 429"), PAGE.encode()]
         original = http.get
 
@@ -219,10 +220,32 @@ class ShodanWebTest(unittest.TestCase):
         result = src.lookup(LookupContext(IP))
         self.assertEqual(result.observations[0].city_key, "zaporizhzhia")
 
-    def test_three_addresses_with_429_stop_the_source(self) -> None:
+    def test_429_skips_the_address_at_once_by_default(self) -> None:
+        from ip_geo_locator.http import RATE_LIMIT
+        src, http = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
+        result = src.lookup(LookupContext(IP))
+        self.assertEqual(len(http.calls), 1)
+        self.assertEqual(result.summary, "пропущено")
+        waited = sum(call.args[0] for call in self.sleep.call_args_list)
+        self.assertLess(waited, 21)
+
+    def test_wait_is_capped_by_max_wait(self) -> None:
+        src, http = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_timeout=30,
+                        shodan_web_max_wait=20)
+        seen = []
+        original = http.get
+
+        def get(url, **kwargs):
+            seen.append(kwargs.get("timeout"))
+            return original(url, **kwargs)
+        http.get = get
+        src.lookup(LookupContext(IP))
+        self.assertEqual(seen, [20])
+
+    def test_many_addresses_with_429_stop_the_source(self) -> None:
         from ip_geo_locator.http import RATE_LIMIT
         src, _ = web([("www.shodan.io/host/", HttpError(RATE_LIMIT, "HTTP 429"))])
-        for i in range(3):
+        for i in range(10):
             result = src.lookup(LookupContext(f"91.0.0.{i}"))
         self.assertTrue(src._off)
         self.assertIn("недоступний", result.notes[0])
@@ -269,7 +292,8 @@ class ShodanWebTest(unittest.TestCase):
         self.assertFalse(src._off)
 
     def test_own_timeout(self) -> None:
-        src, http = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_timeout=45)
+        src, http = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_timeout=45,
+                        shodan_web_max_wait=0)
         seen = []
         original = http.get
 
