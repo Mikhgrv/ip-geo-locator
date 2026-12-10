@@ -6,11 +6,31 @@ The gazetteer is loaded from ``data/ua_regions.csv`` and ``data/ua_places.csv``.
 from __future__ import annotations
 
 import csv
+import io
+import logging
 import re
 import unicodedata
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+LOG = logging.getLogger(__name__)
+
+#: GeoNames admin1 codes of Ukraine (alphabetical by the old FIPS names) -> ISO codes.
+#: Checked against our own place list when the file is loaded.
+GEONAMES_ADMIN1 = {
+    "01": "UA-71", "02": "UA-74", "03": "UA-77", "04": "UA-12", "05": "UA-14",
+    "06": "UA-26", "07": "UA-63", "08": "UA-65", "09": "UA-68", "10": "UA-35",
+    "11": "UA-43", "12": "UA-30", "13": "UA-32", "14": "UA-09", "15": "UA-46",
+    "16": "UA-48", "17": "UA-51", "18": "UA-53", "19": "UA-56", "20": "UA-40",
+    "21": "UA-59", "22": "UA-61", "23": "UA-05", "24": "UA-07", "25": "UA-21",
+    "26": "UA-23", "27": "UA-18",
+}
+#: Names of the GeoNames dump of Ukraine looked for in data/.
+GEONAMES_FILES = ("UA.zip", "UA.txt")
+_UK_LETTERS = set("іїєґІЇЄҐ")
+_NAME_RE = re.compile(r"^[A-Za-zА-Яа-яІіЇїЄєҐґЁё'’ʼ`\- .()]{2,40}$")
 
 #: Minimal length of a single-token alias that may be matched in free text.
 MIN_TOKEN_LEN = 4
@@ -155,6 +175,9 @@ class Gazetteer:
                     continue
                 self._city_alias.setdefault(norm, place.key)
                 self._city_alias.setdefault(norm.replace(" ", ""), place.key)
+        #: GeoNames places: normalised name -> [(oblast, population, Ukrainian label)]
+        self._extra: Dict[str, List[Tuple[str, int, str]]] = {}
+        self.extra_count = 0
         self._max_words = max(
             [len(a.split()) for a in list(self._city_alias) + list(self._region_alias)] + [1])
 
@@ -173,7 +196,94 @@ class Gazetteer:
                 places.append(Place(row["key"].strip(), row["name_uk"].strip(),
                                     row["oblast_code"].strip(),
                                     _split_aliases(row.get("aliases", ""))))
-        return cls(regions, places)
+        gazetteer = cls(regions, places)
+        for name in GEONAMES_FILES:
+            path = Path(data_dir) / name
+            if path.is_file():
+                try:
+                    gazetteer.load_geonames(path)
+                except (OSError, ValueError, zipfile.BadZipFile, KeyError) as exc:
+                    LOG.warning("%s не прочитано: %s", path, exc)
+                break
+        return gazetteer
+
+    # ------------------------------------------------------------------ GeoNames
+    def load_geonames(self, path: Path, min_population: int = 5000) -> int:
+        """Add settlements from the GeoNames dump of Ukraine (``UA.zip`` or ``UA.txt``).
+
+        Only populated places (feature class P) with at least ``min_population``
+        people. Returns the number of places added.
+        """
+        path = Path(path)
+        if path.suffix.lower() == ".zip":
+            with zipfile.ZipFile(path) as archive:
+                text = archive.read("UA.txt").decode("utf-8", errors="replace")
+        else:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        rows = []
+        for line in io.StringIO(text):
+            cells = line.rstrip("\n").split("\t")
+            if len(cells) < 15 or cells[6] != "P" or cells[8] != "UA":
+                continue
+            population = int(cells[14]) if cells[14].isdigit() else 0
+            if population < min_population:
+                continue
+            rows.append(cells)
+        admin1 = self._check_admin1(rows)
+        added = 0
+        for cells in rows:
+            oblast = admin1.get(cells[10])
+            if not oblast:
+                continue
+            population = int(cells[14])
+            names = [cells[1], cells[2]] + [n for n in cells[3].split(",") if _NAME_RE.match(n)]
+            label = next((n for n in names if _UK_LETTERS & set(n)), cells[1])
+            seen = set()
+            for name in names:
+                norm = normalize(name)
+                if not norm or norm in seen:
+                    continue
+                seen.add(norm)
+                self._extra.setdefault(norm, []).append((oblast, population, label))
+            added += 1
+        self.extra_count = added
+        LOG.info("GeoNames: %s населених пунктів від %s мешканців", added, min_population)
+        return added
+
+    def _check_admin1(self, rows: List[List[str]]) -> Dict[str, str]:
+        """Admin1 table, corrected where our own place list clearly says otherwise."""
+        votes: Dict[str, Dict[str, int]] = {}
+        for cells in rows:
+            key = self.find_city(cells[2]) or self.find_city(cells[1])
+            if key:
+                code = self.places[key].oblast_code
+                votes.setdefault(cells[10], {}).setdefault(code, 0)
+                votes[cells[10]][code] += 1
+        table = dict(GEONAMES_ADMIN1)
+        for admin, counts in votes.items():
+            best, count = max(counts.items(), key=lambda item: item[1])
+            if count >= 3 and count > sum(counts.values()) / 2 and table.get(admin) != best:
+                LOG.warning("GeoNames: код %s — це %s, а не %s", admin, best, table.get(admin))
+                table[admin] = best
+        return table
+
+    def extra_place(self, name: Optional[str], prefer: Iterable[str] = ()
+                    ) -> Optional[Tuple[str, str]]:
+        """``(oblast, Ukrainian name)`` of a settlement known only from GeoNames.
+
+        Several places share a name: one in an oblast from ``prefer`` (what other
+        sources say) wins, otherwise the most populous.
+        """
+        if not name or not self._extra:
+            return None
+        norm = normalize(_PAREN_RE.sub(" ", name)) or normalize(name)
+        found = self._extra.get(norm) or self._extra.get(normalize(transliterate(norm)))
+        if not found:
+            return None
+        preferred: Set[str] = set(prefer)
+        pool = [f for f in found if f[0] in preferred] or found
+        oblast, _, label = max(pool, key=lambda item: item[1])
+        return oblast, label
 
     # ------------------------------------------------------------------ lookups
     def region_name(self, code: Optional[str]) -> str:

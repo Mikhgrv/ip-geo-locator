@@ -100,6 +100,14 @@ class ShodanDecidesTest(unittest.TestCase):
         self.assertEqual(oblast.best.key, "UA-12")
         self.assertEqual(city.best.key, "?mala-petrykivka")
 
+    def test_unplaceable_shodan_city_is_not_kyiv(self) -> None:
+        votes = [obs("shodan", None, "?nowhereivka", 0.9, 0.8),
+                 obs("whois", "UA-30", "kyiv", 0.51, 0.42),
+                 obs("geofeed", "UA-30", "kyiv", 0.95, 0.9)] + AgglomerationTest.GEO
+        oblast, city, _ = score(votes, gazetteer(), ModelParams(shodan_decisive=True))
+        self.assertIsNone(oblast.best)
+        self.assertEqual(city.best.key, "?nowhereivka")
+
     def test_petrykivka_is_known(self) -> None:
         self.assertEqual(gazetteer().city_oblast(gazetteer().find_city("Petrykivka")), "UA-12")
 
@@ -191,10 +199,23 @@ class ShodanWebTest(unittest.TestCase):
         waited = sum(call.args[0] for call in self.sleep.call_args_list)
         self.assertGreater(waited, 59)
 
-    def test_page_without_fields_is_reported(self) -> None:
-        src, _ = web([("www.shodan.io/host/", b"<html>new layout</html>")])
-        result = src.lookup(LookupContext(IP))
-        self.assertIn("не знайдено полів", result.notes[0])
+    def test_page_without_fields_is_reported_and_saved(self) -> None:
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            src, _ = web([("www.shodan.io/host/", b"<html>new layout</html>")],
+                         output_dir=Path(tmp))
+            result = src.lookup(LookupContext(IP))
+            self.assertIn("не знайдено полів", result.notes[0])
+            self.assertTrue((Path(tmp) / "shodan_pages" / f"{IP}.html").is_file())
+
+    def test_no_information_page_is_not_a_problem(self) -> None:
+        page = b"<html><h1>404: Not Found</h1><p>No information available for that IP.</p>"
+        src, _ = web([("www.shodan.io/host/", page)])
+        for i in range(4):
+            result = src.lookup(LookupContext(f"91.0.0.{i}"))
+        self.assertEqual(result.summary, "немає даних")
+        self.assertFalse(src._off)
 
     def test_own_timeout(self) -> None:
         src, http = web([("www.shodan.io/host/", PAGE.encode())], shodan_web_timeout=45)

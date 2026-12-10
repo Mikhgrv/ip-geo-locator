@@ -83,6 +83,7 @@ class Processor:
             result.observations.extend(source_result.observations)
             result.notes.extend(source_result.notes)
         self._fill_network(result)
+        self._place_villages(result)
 
         mobile = result.network_type == NETWORK_MOBILE
         asn_value = int(result.asn[2:]) if result.asn.startswith("AS") else None
@@ -127,6 +128,18 @@ class Processor:
                 and best_city.oblast_code != best_obl.key:
             result.notes.append("суперечність між рівнями")
         return result
+
+    def _place_villages(self, result: IpResult) -> None:
+        """Give an oblast to places missing from our list, from the GeoNames file."""
+        named = {o.oblast_code for o in result.observations if o.oblast_code}
+        for obs in result.observations:
+            if obs.oblast_code or not obs.city_key or not obs.city_key.startswith("?"):
+                continue
+            found = self.gazetteer.extra_place(obs.city_label or obs.city_key[1:], named)
+            if found:
+                obs.oblast_code, label = found
+                obs.city_label = label
+                obs.details = f"{obs.details} (GeoNames)".strip()
 
     def _fill_network(self, result: IpResult) -> None:
         by_name: Dict[str, SourceResult] = {s.source: s for s in result.sources}

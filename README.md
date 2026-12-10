@@ -281,6 +281,16 @@ resolve ("Temporary failure in name resolution"). Then the program asks DNS-over
 to it directly; TLS still checks the certificate for the real host name. The Sources
 column then says «(через DoH)». `[geofeed] doh = ні` turns this off.
 
+### All settlements over 5000 people (GeoNames)
+
+The built-in list has about 300 places. For every Ukrainian settlement with 5000+ people,
+download the free GeoNames dump of Ukraine (CC BY 4.0) into `data/`:
+`wget -P data https://download.geonames.org/export/dump/UA.zip` (about 3 MB, no unzip
+needed). A city that Shodan or a database names and our list lacks (e.g. Zhashkiv) then
+gets its oblast; of several places with one name, the one in an oblast other sources name
+wins, otherwise the biggest. If the place still cannot be placed and Shodan decides, the
+oblast stays «невідомо» and the city is shown as «невідомо, можливо X», never as Kyiv.
+
 ### Checking one address
 
 `python3 ip_geo_locator.py --ip 82.207.90.205` prints what every source said for that
@@ -634,6 +644,16 @@ Geofeed кримських мереж часто лежить на домена�
 (`[geofeed] doh_url`, типово `https://dns.google/resolve`) і з'єднується з нею напряму;
 сертифікат при цьому перевіряється для справжнього імені сервера. У колонці «Джерела»
 з'явиться «(через DoH)». `[geofeed] doh = ні` вимикає це.
+
+### Усі населені пункти від 5000 мешканців (GeoNames)
+
+Вбудований список має близько 300 пунктів. Щоб мати всі населені пункти України від 5000
+мешканців, завантажте безкоштовний файл GeoNames (CC BY 4.0) у папку `data/`:
+`wget -P data https://download.geonames.org/export/dump/UA.zip` (близько 3 МБ, розпаковувати
+не треба). Тоді місто, яке називає Shodan чи геобаза, а нашого списку немає (наприклад,
+Жашків), отримує свою область; з кількох однойменних обирається той, що в області, яку
+називають інші джерела, інакше найбільший. Якщо місце так і не вдалося визначити, а вирішує
+Shodan, область лишається «невідомо», а місто показується як «невідомо, можливо X», а не Київ.
 
 ### Перевірка однієї адреси
 

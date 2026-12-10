@@ -414,6 +414,13 @@ def describe_sources(settings: Settings) -> List[str]:
             lines.append(f"  + {label}: увімкнено (ключ: {settings.maxmind_key_origin})")
         else:
             lines.append(f"  + {label}: увімкнено")
+    geonames = next((settings.data_dir / n for n in ("UA.zip", "UA.txt")
+                     if (settings.data_dir / n).is_file()), None)
+    if geonames:
+        lines.append(f"  + населені пункти від 5000 мешканців: {geonames.name} (GeoNames)")
+    else:
+        lines.append("  - населені пункти від 5000 мешканців: немає data/UA.zip "
+                     "(https://download.geonames.org/export/dump/UA.zip)")
     if settings.territory_file:
         lines.append(f"  + територія операторів: {settings.territory_file.name}")
     else:

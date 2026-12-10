@@ -299,8 +299,15 @@ def shodan_split(observations: List[Observation], gazetteer: Gazetteer
         if known:
             shodan = dataclasses.replace(shodan, oblast_code=known)
             observations = [shodan if o.source == SHODAN else o for o in observations]
-    if shodan is None or not shodan.oblast_code:
+    if shodan is None:
         return observations, []
+    if not shodan.oblast_code:
+        if not shodan.city_key:
+            return observations, []
+        # Shodan named a place we cannot put in an oblast: the others do not decide
+        # either, so the oblast stays unknown and the place is shown as a hint
+        kept = [o for o in observations if o.source == SHODAN or o.city_key == shodan.city_key]
+        return kept, [o for o in observations if o not in kept]
     if shodan.oblast_code == KYIV_CITY_CODE:
         area = {KYIV_CITY_CODE, KYIV_OBLAST_CODE}
     else:

@@ -17,6 +17,7 @@ import logging
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Dict, Optional
 
 from ip_geo_locator.http import AUTH, NOT_FOUND, RATE_LIMIT, HttpError
@@ -55,6 +56,15 @@ def parse_host_page(page: str) -> Dict[str, Optional[str]]:
     """``{"city", "country", "organization"}`` from a Shodan host page."""
     return {"city": _field(page, "City"), "country": _field(page, "Country"),
             "organization": _field(page, "Organization")}
+
+
+_NO_DATA = ("no information available", "404: not found", "page could not be found")
+
+
+def no_data_page(page: str) -> bool:
+    """True for Shodan's own "nothing known about this address" page."""
+    low = _TAG_RE.sub(" ", page[:50000]).lower()
+    return any(marker in low for marker in _NO_DATA)
 
 
 def challenge_marker(page: str) -> Optional[str]:
@@ -120,6 +130,17 @@ class ShodanWebSource(Source):
         result.summary = "не прочитано"
         result.notes.append(f"Shodan web: {why}")
 
+    def _save_page(self, ip: str, page: str) -> Optional[str]:
+        """Keep a page we could not read, so its layout can be checked."""
+        try:
+            folder = Path(self.settings.output_dir) / "shodan_pages"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (ip.replace(":", "_") + ".html")
+            path.write_text(page, encoding="utf-8")
+            return str(path)
+        except (OSError, TypeError):
+            return None
+
     def _get(self, ip: str) -> str:
         url = URL.format(ip=ip)
         timeout = self.settings.shodan_web_timeout
@@ -154,9 +175,17 @@ class ShodanWebSource(Source):
                 raise
             facts = parse_host_page(page)
             if not any(facts.values()):
+                if no_data_page(page):
+                    result.summary = "немає даних"
+                    result.notes.append("Shodan не має даних про цю адресу")
+                    self._cache[ctx.ip] = {}
+                    return
                 marker = challenge_marker(page)
                 why = (f"сайт показав перевірку або вхід («{marker}»)" if marker
                        else "не знайдено полів City/Country на сторінці")
+                saved = self._save_page(ctx.ip, page)
+                if saved:
+                    why += f"; сторінку збережено: {saved}"
                 self._problem(result, ctx.ip, why)
                 return
             self._problems = 0
