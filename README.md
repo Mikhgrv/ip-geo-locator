@@ -212,6 +212,10 @@ whois or the path point elsewhere is trusted less (×0.6): it is often the opera
 default. Without the observed path no answer goes above 95%. The city level follows
 the oblast level, so «Київ 95%» next to «Запорізька 70%» cannot happen any more.
 
+**Small places first.** When a source names a village or a district town rather than
+an oblast centre, its city vote counts 1.5 times more (`[model] small_place_factor`;
+1 turns it off): databases fall back to big cities, so a small place is the stronger sign.
+
 **Your own knowledge: operator territory.** If you know where an operator really works
 (coverage map, licence register) while its registry data says Kyiv, list it in a CSV and
 set `[territory] file` (e.g. in `config.local.ini`). Lines are `asn;oblast_codes`, e.g.
@@ -501,6 +505,10 @@ traceroute). Кожне джерело голосує зі своєю вагою
 Geofeed з «Київ», коли whois чи шлях вказують інше, отримує меншу вагу (×0,6), бо це часто
 просто значення за замовчуванням. Без підтвердження шляхом жодна відповідь не перевищує
 95%. Місто тепер узгоджене з областю: «Київ 95%» поруч із «Запорізька 70%» більше не буде.
+
+**Перевага малим населеним пунктам.** Якщо джерело назвало село чи райцентр, а не
+обласний центр, його голос за місто важить у 1,5 раза більше (`[model] small_place_factor`;
+1 вимикає): геобази за замовчуванням ставлять великі міста, тож малий пункт — сильніший знак.
 
 **Ваше власне знання: територія оператора.** Якщо ви знаєте, де оператор насправді працює
 (карта покриття, реєстр ліцензій), а реєстр каже «Київ», запишіть це в CSV і вкажіть

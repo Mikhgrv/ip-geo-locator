@@ -54,12 +54,25 @@ CAP_DECLARED_ONLY = 0.95
 CAP_WITH_OBSERVED = 0.99
 
 
+#: Oblast centres and the biggest cities. Databases fall back to these when they do
+#: not know better, so a smaller settlement named by a source is more telling.
+LARGE_CITIES = frozenset({
+    "kyiv", "vinnytsia", "lutsk", "luhansk", "dnipro", "donetsk", "zhytomyr", "uzhhorod",
+    "zaporizhzhia", "ivano-frankivsk", "kropyvnytskyi", "sevastopol", "simferopol", "lviv",
+    "mykolaiv", "odesa", "poltava", "rivne", "sumy", "ternopil", "kharkiv", "kherson",
+    "khmelnytskyi", "cherkasy", "chernihiv", "chernivtsi", "kryvyi-rih", "mariupol",
+})
+#: Upper limit of a city reliability after the small-place boost.
+SMALL_PLACE_MAX_R = 0.9
+
+
 @dataclass
 class ModelParams:
     """Model settings taken from the [model] section."""
 
     correction_percent: float = 10.0
     city_count: int = 460
+    small_place_factor: float = 1.5
 
 
 @dataclass
@@ -133,6 +146,9 @@ def effective_votes(observations: List[Observation], params: ModelParams,
         if mobile and obs.source in MOBILE_AFFECTED:
             r_obl *= MOBILE_OBLAST_FACTOR
             r_city *= MOBILE_CITY_FACTOR
+        small = bool(obs.city_key) and obs.city_key not in LARGE_CITIES
+        if small and r_city > 0 and params.small_place_factor != 1.0:
+            r_city = min(SMALL_PLACE_MAX_R, r_city * params.small_place_factor)
         factor = radius_factor(obs.accuracy_radius_km)
         city_key = obs.city_key
         if factor is None:
@@ -153,6 +169,7 @@ def effective_votes(observations: List[Observation], params: ModelParams,
             "exponent": round(exponent, 6),
             "city_dropped_by_radius": factor is None and obs.city_key is not None,
             "kyiv_fallback": kyiv_fallback,
+            "small_place": small,
             "geofeed_conflict": conflict and obs.source == GEOFEED_SRC,
         })
     return oblast_votes, city_votes, debug
@@ -229,7 +246,8 @@ def cap_best(probs: Dict[str, float], other: float, votes: List[Vote]
 
 
 def nest_cities(city: Dict[str, float], city_other: float, oblast: LevelEstimate,
-                gazetteer: Gazetteer) -> Tuple[Dict[str, float], float]:
+                gazetteer: Gazetteer, known_oblast: Optional[Dict[str, str]] = None
+                ) -> Tuple[Dict[str, float], float]:
     """Make the city level agree with the oblast level.
 
     With ~460 possible cities every city vote is very sharp, so on its own the city
@@ -243,7 +261,7 @@ def nest_cities(city: Dict[str, float], city_other: float, oblast: LevelEstimate
     obl_other = oblast.other
     groups: Dict[Optional[str], List[str]] = {}
     for key in city:
-        code = gazetteer.city_oblast(key)
+        code = gazetteer.city_oblast(key) or (known_oblast or {}).get(key)
         groups.setdefault(code if code in obl else None, []).append(key)
     result: Dict[str, float] = {}
     for code, keys in groups.items():
@@ -305,6 +323,9 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
         key=lambda cand: -cand.probability)
 
     # City level
+    # villages missing from the dictionary keep the oblast their source gave
+    unknown_oblast = {o.city_key: o.oblast_code for o in observations
+                      if o.city_key and o.oblast_code and o.city_key.startswith("?")}
     city_penalty: Optional[Dict[str, float]] = None
     if allowed_oblasts:
         city_penalty = {}
@@ -316,12 +337,12 @@ def score(observations: List[Observation], gazetteer: Gazetteer, params: ModelPa
                                 affinity=city_affinity)
     probs, other = cap_best(probs, other, city_votes)
     if oblast.observed:
-        probs, other = nest_cities(probs, other, oblast, gazetteer)
+        probs, other = nest_cities(probs, other, oblast, gazetteer, unknown_oblast)
     labels = {o.city_key: o.city_label for o in observations if o.city_key and o.city_label}
     city = LevelEstimate(observed=bool(city_votes), other=other, debug=dbg)
     city.candidates = sorted(
         (Candidate(c, gazetteer.city_name(c) if not c.startswith("?") else labels.get(c, c[1:]),
-                   p, gazetteer.city_oblast(c))
+                   p, gazetteer.city_oblast(c) or unknown_oblast.get(c))
          for c, p in probs.items() if p > 0),
         key=lambda cand: -cand.probability)
     return oblast, city, debug

@@ -56,7 +56,8 @@ class Processor:
         self.gazetteer = gazetteer
         self.sources = sources
         self.territory = territory
-        self.params = ModelParams(settings.correction_percent, settings.city_count)
+        self.params = ModelParams(settings.correction_percent, settings.city_count,
+                                  settings.small_place_factor)
 
     def process(self, entry: InputEntry) -> IpResult:
         """Return the result row for one input entry."""

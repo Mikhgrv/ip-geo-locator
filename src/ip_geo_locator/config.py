@@ -62,6 +62,7 @@ class Settings:
     correction_percent: float = 10.0
     top_variants: int = 3
     city_count: int = 460
+    small_place_factor: float = 1.5
     output_dir: Path = Path("results")
     formats: List[str] = field(default_factory=lambda: list(OUTPUT_FORMATS))
     csv_delimiter: str = ";"
@@ -228,6 +229,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         settings.reliability[key] = _number(parser, "model", key, default, 0.0, 1.0)
     settings.correction_percent = _number(parser, "model", "correction_percent", 10, 0, 99)
     settings.top_variants = int(_number(parser, "model", "top_variants", 3, 1, 10, integer=True))
+    settings.small_place_factor = _number(parser, "model", "small_place_factor", 1.5, 1, 5)
     settings.city_count = int(_number(parser, "model", "city_count", 460, 10, 100_000,
                                       integer=True))
 

@@ -243,3 +243,24 @@ class DisagreementNoteTest(unittest.TestCase):
         note = disagreement_note(result, gazetteer())
         self.assertIn("Запорізька", note)
         self.assertIn("whois", note)
+
+
+class SmallPlaceTest(unittest.TestCase):
+    VOTES = [obs("ip_api", "UA-71", "cherkasy", 0.65, 0.45),
+             obs("freeipapi", "UA-71", "uman", 0.6, 0.4)]
+
+    def test_small_place_is_preferred(self) -> None:
+        _, city, debug = score(self.VOTES, gazetteer(), ModelParams())
+        self.assertEqual(city.best.key, "uman")
+        self.assertTrue(any(row["small_place"] for row in debug))
+
+    def test_factor_one_turns_it_off(self) -> None:
+        _, city, _ = score(self.VOTES, gazetteer(), ModelParams(small_place_factor=1.0))
+        self.assertEqual(city.best.key, "cherkasy")
+
+    def test_unknown_village_counts_as_small(self) -> None:
+        votes = [obs("maxmind", "UA-46", "lviv", 0.7, 0.5),
+                 Observation("freeipapi", "UA-46", "?horbachi", 0.6, 0.4, city_label="Horbachi")]
+        _, city, _ = score(votes, gazetteer(), ModelParams())
+        probs = {c.key: c.probability for c in city.candidates}
+        self.assertGreater(probs["?horbachi"], probs["lviv"])

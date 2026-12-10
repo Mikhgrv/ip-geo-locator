@@ -112,6 +112,11 @@ a regional network is often Kyiv (at most two RIPE DB searches per address).
 
 ## 3c. No source decides alone
 
+* A city vote for a settlement that is not an oblast centre or one of the biggest cities
+  (including villages missing from the dictionary) gets `r_city × small_place_factor`
+  (1.5, at most 0.9): databases fall back to big cities, so a small place is more telling.
+  Villages missing from the dictionary keep the oblast their source gave.
+
 * Declared (geofeed, whois, PTR) and observed (traceroute) evidence vote separately.
 * Any declared or observed place outside the Kyiv agglomeration makes the databases'
   "Kyiv" a likely fallback (×0.15, item 7).
